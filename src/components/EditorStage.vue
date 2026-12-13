@@ -42,7 +42,11 @@ const baseStyle = computed(() => ({
 }))
 
 function onImageLoad() {
-  if (imgEl.value) store.refreshHistogramFrom(imgEl.value)
+  const el = imgEl.value
+  if (!el) return
+  store.image.width = el.naturalWidth
+  store.image.height = el.naturalHeight
+  store.refreshHistogramFrom(el)
 }
 
 let histogramTimer: ReturnType<typeof setTimeout> | null = null

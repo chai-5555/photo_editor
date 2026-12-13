@@ -7,8 +7,8 @@ const store = useEditorStore()
 
 const zoomText = computed(() => `${Math.round(store.zoom * 100)}%`)
 
-function pick(src: string, name: string, width: number, height: number) {
-  store.setImage({ src, name, width, height })
+function pick(item: { src: string; name: string }) {
+  store.loadImage(item.src, item.name)
 }
 
 function zoomBy(delta: number) {
@@ -26,7 +26,7 @@ function zoomBy(delta: number) {
         class="thumb"
         :class="{ 'is-active': store.image.src === item.src }"
         :title="item.name"
-        @click="pick(item.src, item.name, item.width, item.height)"
+        @click="pick(item)"
       >
         <img :src="item.src" alt="" />
       </button>

@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import Icon from '@/components/Icon.vue'
 import { useEditorStore } from '@/stores/editor'
 
 const store = useEditorStore()
 const fileInput = ref<HTMLInputElement>()
+
+const megapixels = computed(() => {
+  const pixels = store.image.width * store.image.height
+  return (pixels / 1_000_000).toFixed(1)
+})
 
 function pickFile() {
   fileInput.value?.click()
@@ -13,13 +18,8 @@ function pickFile() {
 function onFileChange(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
   if (!file) return
-  const url = URL.createObjectURL(file)
-  const probe = new Image()
-  probe.onload = () => {
-    store.setImage({ src: url, name: file.name, width: probe.naturalWidth, height: probe.naturalHeight })
-    store.toast(`已载入 ${file.name}`)
-  }
-  probe.src = url
+  store.loadImage(URL.createObjectURL(file), file.name)
+  store.toast(`已载入 ${file.name}`)
   ;(event.target as HTMLInputElement).value = ''
 }
 
@@ -47,7 +47,7 @@ function compareUp() {
 
     <div class="file">
       <span class="file-name">{{ store.image.name }}</span>
-      <span class="file-meta">{{ store.image.width }} × {{ store.image.height }} · 12.4 MP</span>
+      <span class="file-meta">{{ store.image.width }} × {{ store.image.height }} · {{ megapixels }} MP</span>
     </div>
 
     <span class="spacer" />
