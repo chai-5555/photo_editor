@@ -1,0 +1,21 @@
+{
+  "name": "photo-editor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "数字信号与图像处理实践 —— 前后端分离的在线修图系统（前端）",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173"
+  },
+  "dependencies": {
+    "pinia": "^4.1.0",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.1.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}
