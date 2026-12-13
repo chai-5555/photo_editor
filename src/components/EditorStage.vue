@@ -103,11 +103,15 @@ const faceBox = computed(() => store.ops.advanced.faceBox)
           <div class="layer tint" :style="store.temperatureLayer" />
           <div class="layer tint" :style="store.tintLayer" />
 
-          <div v-if="watermark.enabled" class="layer watermark" :style="store.watermarkStyle">
+          <div
+            v-if="watermark.enabled && !store.backendActive"
+            class="layer watermark"
+            :style="store.watermarkStyle"
+          >
             {{ watermark.text }}
           </div>
 
-          <div v-if="textOps.enabled" class="layer caption" :style="store.textStyle">
+          <div v-if="textOps.enabled && !store.backendActive" class="layer caption" :style="store.textStyle">
             {{ textOps.content }}
           </div>
 

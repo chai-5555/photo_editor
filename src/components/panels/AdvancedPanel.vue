@@ -52,8 +52,8 @@ const store = useEditorStore()
         <span class="pos-label">位置</span>
       </div>
       <p class="note">
-        演示版为图层叠加；正式版在导出时用 alpha 混合写入像素，并可按背景亮度自适应透明度。加分项可扩展
-        DCT 域盲水印。
+        水印由后端用 Pillow 直接写入像素（alpha 混合，按落点局部亮度自适应透明度），预览与导出一致。
+        加分项可扩展 DCT 域盲水印。
       </p>
     </div>
   </div>

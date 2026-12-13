@@ -5,18 +5,33 @@
     uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 """
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .config import VERSION
 from .pipeline.engine import STAGES
-from .routers import images, render
+from .routers import faces, images, render
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # 预加载 Haar 模型：放在主线程，避免首个请求在线程池里初始化
+    try:
+        from .algorithms.face import warmup
+
+        warmup()
+    except Exception:  # noqa: BLE001 - 模型缺失不应阻止服务启动
+        pass
+    yield
+
 
 app = FastAPI(
     title="PhotoLab API",
     version=VERSION,
     description="数字信号与图像处理实践 —— 修图系统后端像素管线",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -29,6 +44,7 @@ app.add_middleware(
 
 app.include_router(images.router, prefix="/api/v1")
 app.include_router(render.router, prefix="/api/v1")
+app.include_router(faces.router, prefix="/api/v1")
 
 
 @app.exception_handler(HTTPException)
@@ -63,6 +79,7 @@ def index() -> dict:
             "POST /api/v1/render",
             "GET  /api/v1/renders/{id}",
             "POST /api/v1/export",
+            "POST /api/v1/faces/detect",
             "GET  /api/v1/health",
         ],
     }

@@ -1,6 +1,7 @@
 # PhotoLab 后端
 
-FastAPI + numpy 像素管线，已实现七个阶段：**geometry → equalize → tone → curve → color → hsl → filter**。
+FastAPI + numpy 像素管线，已实现十个阶段：
+**geometry → equalize → tone → curve → color → hsl → dehaze → filter → portrait → overlay**。
 
 ## 运行
 
@@ -38,13 +39,17 @@ app/
 │   ├── codec.py         # 解码/编码/缩放（走 np.fromfile，兼容中文路径）
 │   ├── curve.py         # Fritsch–Carlson 单调三次插值 → LUT
 │   ├── colorspace.py    # RGB ⇄ HSV（纯 numpy）
+│   ├── dehaze.py        # 暗通道先验 + 引导滤波
+│   ├── beauty.py        # 局部美颜（掩膜 + 导向滤波 + 瘦脸 warp）
+│   ├── overlay.py       # 水印与文字（Pillow 写像素）
+│   ├── face.py          # Haar 级联人脸检测
 │   ├── equalize.py      # 全局 HE 与自实现 CLAHE
 │   ├── filters.py       # 高斯、盒式（积分图）、USM、导向滤波
 │   └── histogram.py     # 直方图与统计量
 ├── pipeline/
 │   ├── engine.py        # 阶段调度 + 级联前缀哈希缓存
 │   ├── cache.py         # 按字节淘汰的 LRU
-│   └── stages/          # geometry / equalize / tone / curve / color / hsl / filter
+│   └── stages/          # 十个阶段各一个文件
 └── routers/             # images / render
 ```
 
@@ -63,5 +68,6 @@ cd backend
 python -m pytest -q
 ```
 
-74 个用例覆盖：曲线单调性、点运算边界、几何变换方向、HSV 往返可逆性、CLAHE 块边界连续性、
-HSL 区间平滑加权、导向滤波保边、级联缓存行为、接口冒烟（上传→渲染→取图→导出→304）。
+98 个用例覆盖：曲线单调性、点运算边界、几何变换方向、HSV 往返可逆性、CLAHE 块边界连续性、
+HSL 区间平滑加权、导向滤波保边、去雾对比度恢复、**掩膜外像素逐位不变**、水印位置与自适应透明度、
+导出图片里能检测到水印/文字像素、级联缓存行为、接口冒烟（上传→渲染→取图→导出→304）。
