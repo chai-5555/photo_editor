@@ -83,6 +83,44 @@ class DetailOps(BaseModel):
     clarity: int = 0
 
 
+class WatermarkOps(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool = False
+    text: str = "PhotoLab"
+    opacity: int = 18
+    position: str = "br"
+
+
+class AdvancedOps(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    dehaze: int = 0
+    watermark: WatermarkOps = Field(default_factory=WatermarkOps)
+    faceBox: dict[str, float] | None = None
+
+
+class PortraitOps(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    detected: bool = False
+    smooth: int = 0
+    whiten: int = 0
+    slim: int = 0
+    showBox: bool = True
+
+
+class TextOps(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool = False
+    content: str = ""
+    size: int = 48
+    color: str = "#ffffff"
+    opacity: int = 90
+    position: str = "br"
+
+
 class Ops(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -93,6 +131,9 @@ class Ops(BaseModel):
     color: ColorOps = Field(default_factory=ColorOps)
     hsl: HslOps = Field(default_factory=HslOps)
     detail: DetailOps = Field(default_factory=DetailOps)
+    advanced: AdvancedOps = Field(default_factory=AdvancedOps)
+    portrait: PortraitOps = Field(default_factory=PortraitOps)
+    text: TextOps = Field(default_factory=TextOps)
 
 
 class RenderRequest(BaseModel):
@@ -100,6 +141,13 @@ class RenderRequest(BaseModel):
     ops: Ops = Field(default_factory=Ops)
     maxSize: int = 1024
     quality: int = 82
+
+
+class FaceDetectRequest(BaseModel):
+    imageId: str
+    maxSize: int = 1024
+    scaleFactor: float = 1.12
+    minNeighbors: int = 5
 
 
 class ExportOptions(BaseModel):

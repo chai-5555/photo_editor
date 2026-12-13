@@ -2,6 +2,7 @@
 
 import io
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -148,3 +149,68 @@ def test_invalid_curve_returns_422(client, image_bytes):
         },
     )
     assert resp.status_code == 422
+
+
+def test_faces_detect_endpoint(client, image_bytes):
+    meta = upload(client, image_bytes)
+    resp = client.post("/api/v1/faces/detect", json={"imageId": meta["imageId"], "maxSize": 256})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["backend"] == "haar"
+    assert isinstance(body["faces"], list)
+    assert body["timeMs"] >= 0
+
+
+def test_faces_detect_unknown_image(client):
+    resp = client.post("/api/v1/faces/detect", json={"imageId": "img_nope"})
+    assert resp.status_code == 404
+
+
+def test_export_contains_watermark_pixels(client, image_bytes):
+    meta = upload(client, image_bytes)
+    clean = client.post(
+        "/api/v1/export",
+        json={"imageId": meta["imageId"], "ops": {}, "options": {"format": "png"}},
+    )
+    marked = client.post(
+        "/api/v1/export",
+        json={
+            "imageId": meta["imageId"],
+            "ops": {"advanced": {"watermark": {"enabled": True, "text": "DSP", "opacity": 85, "position": "br"}}},
+            "options": {"format": "png"},
+        },
+    )
+    assert clean.status_code == 200 and marked.status_code == 200
+    assert clean.content != marked.content
+
+    first = np.asarray(Image.open(io.BytesIO(clean.content)).convert("RGB"))
+    second = np.asarray(Image.open(io.BytesIO(marked.content)).convert("RGB"))
+    # 水印只影响右下角，左上角像素必须完全一致
+    assert np.array_equal(first[:30, :30], second[:30, :30])
+    assert not np.array_equal(first[-40:, -60:], second[-40:, -60:])
+
+
+def test_export_contains_text_pixels(client, image_bytes):
+    meta = upload(client, image_bytes)
+    text_ops = {
+        "text": {"enabled": True, "content": "AB", "size": 40, "color": "#ffffff", "opacity": 100, "position": "tl"}
+    }
+    plain = client.post("/api/v1/export", json={"imageId": meta["imageId"], "ops": {}, "options": {"format": "png"}})
+    with_text = client.post(
+        "/api/v1/export", json={"imageId": meta["imageId"], "ops": text_ops, "options": {"format": "png"}}
+    )
+    assert plain.content != with_text.content
+
+    first = np.asarray(Image.open(io.BytesIO(plain.content)).convert("RGB"))
+    second = np.asarray(Image.open(io.BytesIO(with_text.content)).convert("RGB"))
+    assert not np.array_equal(first[:40, :60], second[:40, :60])
+
+
+def test_dehaze_stage_runs_through_api(client, image_bytes):
+    meta = upload(client, image_bytes)
+    resp = client.post(
+        "/api/v1/render",
+        json={"imageId": meta["imageId"], "ops": {"advanced": {"dehaze": 70}}, "maxSize": 256},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["appliedStages"] == ["dehaze"]

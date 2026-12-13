@@ -11,10 +11,21 @@ import numpy as np
 
 from ..schemas import Ops
 from .cache import NodeCache
-from .stages import color, curve, equalize, filter as filter_stage, geometry, hsl, tone
+from .stages import (
+    color,
+    curve,
+    dehaze,
+    equalize,
+    filter as filter_stage,
+    geometry,
+    hsl,
+    overlay,
+    portrait,
+    tone,
+)
 
-# 顺序即语义：几何 → 均衡 → 点运算 → 色彩 → HSL → 细节
-# 每个阶段都依赖前一个阶段的输出，不可交换（详见 docs/design.md 3.3）
+# 顺序即语义，不可交换（详见 docs/design.md 3.3）：
+# 几何 → 均衡 → 点运算 → 曲线 → 色彩 → HSL → 去雾 → 细节 → 人像 → 合成
 STAGES = [
     geometry.STAGE,
     equalize.STAGE,
@@ -22,7 +33,10 @@ STAGES = [
     curve.STAGE,
     color.STAGE,
     hsl.STAGE,
+    dehaze.STAGE,
     filter_stage.STAGE,
+    portrait.STAGE,
+    overlay.STAGE,
 ]
 
 
