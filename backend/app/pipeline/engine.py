@@ -1,0 +1,52 @@
+"""管线调度：按固定顺序执行阶段，并用级联前缀哈希做节点缓存。
+
+级联的含义：第 k 个阶段的 key 里包含它前面所有阶段的哈希，
+因此只要改动某一阶段，后续阶段的缓存自动失效，前面的继续命中。
+"""
+
+import hashlib
+from typing import Any
+
+import numpy as np
+
+from ..schemas import Ops
+from .cache import NodeCache
+from .stages import curve, geometry, tone
+
+STAGES = [geometry.STAGE, tone.STAGE, curve.STAGE]
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def run(
+    img: np.ndarray,
+    ops: Ops,
+    image_id: str,
+    cache: NodeCache | None = None,
+) -> tuple[np.ndarray, list[str], bool]:
+    """返回 (结果图像, 实际执行的阶段名, 是否全部命中缓存)。"""
+    applied: list[str] = []
+    all_hit = True
+    prefix = _sha(image_id)
+
+    for stage in STAGES:
+        if not stage["active"](ops):
+            continue
+
+        key = _sha(prefix + "|" + stage["name"] + "|" + stage["signature"](ops))
+        cached: Any = cache.get(key) if cache is not None else None
+
+        if cached is not None:
+            img = cached
+        else:
+            all_hit = False
+            img = stage["apply"](img, ops)
+            if cache is not None:
+                cache.put(key, img)
+
+        prefix = key
+        applied.append(stage["name"])
+
+    return img, applied, all_hit and bool(applied)

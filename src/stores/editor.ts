@@ -1,5 +1,6 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { api } from '@/api/client'
 import type {
   CurveChannel,
   CurvePoint,
@@ -78,6 +79,43 @@ export const useEditorStore = defineStore('editor', () => {
   const detecting = ref(false)
   const toasts = ref<{ id: number; text: string }[]>([])
 
+  /* ---------------- 后端渲染状态 ---------------- */
+  type BackendStatus = 'idle' | 'uploading' | 'rendering' | 'ready' | 'error'
+
+  const backend = reactive({
+    enabled: true,
+    status: 'idle' as BackendStatus,
+    imageId: '',
+    renderUrl: '',
+    width: 0,
+    height: 0,
+    timeMs: 0,
+    fromCache: false,
+    applied: [] as string[],
+    error: '',
+  })
+
+  /** 后端已返回过结果：此时预览用后端渲染图，几何与点运算不再由 CSS 模拟 */
+  const backendActive = computed(
+    () => backend.enabled && backend.status !== 'error' && !!backend.renderUrl,
+  )
+
+  const backendLabel = computed(() => {
+    if (!backend.enabled) return '前端模拟'
+    switch (backend.status) {
+      case 'uploading':
+        return '上传中…'
+      case 'rendering':
+        return '渲染中…'
+      case 'ready':
+        return `后端渲染 · ${Math.round(backend.timeMs)}ms${backend.fromCache ? ' · 缓存' : ''}`
+      case 'error':
+        return '后端离线 · 本地模拟'
+      default:
+        return '后端待命'
+    }
+  })
+
   /* ---------------- 历史记录（撤销 / 重做） ---------------- */
   const snapshots = ref<string[]>([JSON.stringify(ops)])
   const future = ref<string[]>([])
@@ -141,7 +179,7 @@ export const useEditorStore = defineStore('editor', () => {
     const b = ops.basic
     const gain = (1 + (b.brightness / 100) * 0.6) * Math.pow(2, b.exposure / 100)
     const contrast = 1 + (b.contrast / 100) * 0.5 + (ops.detail.clarity / 100) * 0.18
-    const saturate = Math.max(0, 1 + (b.saturation / 100) * 0.85 + (b.vibrance / 100) * 0.25)
+    const saturate = Math.max(0, 1 + b.saturation / 100 + (b.vibrance / 100) * 0.25)
     const list = [
       `brightness(${gain.toFixed(4)})`,
       `contrast(${contrast.toFixed(4)})`,
@@ -164,6 +202,26 @@ export const useEditorStore = defineStore('editor', () => {
 
   const sharpenSigma = computed(() => 0.6 + (ops.detail.sharpen / 100) * 1.5)
   const sharpenAmount = computed(() => (ops.detail.sharpen / 100) * 0.9)
+
+  /**
+   * 后端模式下只剩"后端尚未实现"的效果需要浏览器近似：
+   * 预设滤镜、锐化、降噪、去雾。点运算与曲线已由后端完成，不能再叠加。
+   */
+  const overlayFilter = computed(() => {
+    const list: string[] = []
+    if (presetCss.value) list.push(presetCss.value)
+    if (ops.detail.sharpen > 0) list.push('url(#sharpenFilter)')
+    if (ops.detail.denoise > 0) list.push(`blur(${((ops.detail.denoise / 100) * 1.1).toFixed(2)}px)`)
+    if (ops.advanced.dehaze > 0) {
+      const k = ops.advanced.dehaze / 100
+      list.push(
+        `contrast(${(1 + k * 0.45).toFixed(3)})`,
+        `saturate(${(1 - k * 0.2).toFixed(3)})`,
+        `brightness(${(1 - k * 0.1).toFixed(3)})`,
+      )
+    }
+    return list.length ? list.join(' ') : 'none'
+  })
 
   /* ---------------- 叠加层 ---------------- */
   const temperatureLayer = computed(() => {
@@ -204,12 +262,18 @@ export const useEditorStore = defineStore('editor', () => {
 
   /* ---------------- 画幅与几何 ---------------- */
   const frameAspect = computed(() => {
+    // 后端渲染模式：直接采用结果图的真实宽高比（已含旋转与裁剪）
+    if (backendActive.value && backend.width && backend.height) {
+      return backend.width / backend.height
+    }
     const fixed = ratioValue(ops.crop.ratio)
     if (fixed) return fixed
     return image.value.width / Math.max(1, image.value.height)
   })
 
   const photoTransform = computed(() => {
+    // 几何已由后端完成，浏览器不再重复旋转/翻转
+    if (backendActive.value) return 'none'
     const { rotate, flipH, flipV } = ops.crop
     const parts: string[] = []
     if (rotate) parts.push(`rotate(${rotate}deg)`)
@@ -232,8 +296,9 @@ export const useEditorStore = defineStore('editor', () => {
     const rx = (box.w / 2) * 100
     const ry = (box.h / 2) * 100
     const scaleX = 1 - (p.slim / 100) * 0.08
+    const base = backendActive.value ? overlayFilter.value : previewFilter.value
     return {
-      filter: `${previewFilter.value} blur(${((p.smooth / 100) * 3.2).toFixed(2)}px) brightness(${(1 + (p.whiten / 100) * 0.12).toFixed(3)})`,
+      filter: `${base === 'none' ? '' : base} blur(${((p.smooth / 100) * 3.2).toFixed(2)}px) brightness(${(1 + (p.whiten / 100) * 0.12).toFixed(3)})`,
       clipPath: `ellipse(${rx}% ${ry}% at ${cx}% ${cy}%)`,
       transform: `scaleX(${scaleX.toFixed(4)})`,
       transformOrigin: `${cx}% ${cy}%`,
@@ -341,6 +406,101 @@ export const useEditorStore = defineStore('editor', () => {
     }, 2400)
   }
 
+  /* ---------------- 后端渲染调度 ---------------- */
+  let uploadedFor = ''
+  let renderToken = 0
+  let renderTimer: ReturnType<typeof setTimeout> | null = null
+
+  function plainOps() {
+    return JSON.parse(JSON.stringify(ops))
+  }
+
+  async function ensureImageId(): Promise<string> {
+    if (backend.imageId && uploadedFor === image.value.src) return backend.imageId
+    backend.status = 'uploading'
+    const response = await fetch(image.value.src)
+    if (!response.ok) throw new Error(`读取源图失败：HTTP ${response.status}`)
+    const blob = await response.blob()
+    const meta = await api.upload(blob, image.value.name || 'image.jpg')
+    backend.imageId = meta.imageId
+    uploadedFor = image.value.src
+    return meta.imageId
+  }
+
+  async function requestRender() {
+    if (!backend.enabled) return
+    const token = ++renderToken
+    try {
+      const imageId = await ensureImageId()
+      if (token !== renderToken) return
+      backend.status = 'rendering'
+      const result = await api.render({ imageId, ops: plainOps(), maxSize: 1024, quality: 82 })
+      if (token !== renderToken) return
+
+      backend.renderUrl = result.url
+      backend.width = result.width
+      backend.height = result.height
+      backend.timeMs = result.renderTimeMs
+      backend.fromCache = result.fromCache
+      backend.applied = result.appliedStages
+      backend.error = ''
+      backend.status = 'ready'
+
+      const peak = Math.max(1, ...result.histogram.r, ...result.histogram.g, ...result.histogram.b)
+      histogram.value = { ...result.histogram, peak }
+    } catch (error) {
+      if (token !== renderToken) return
+      backend.status = 'error'
+      backend.error = error instanceof Error ? error.message : String(error)
+      backend.renderUrl = ''
+    }
+  }
+
+  function scheduleRender() {
+    if (!backend.enabled) return
+    if (renderTimer) clearTimeout(renderTimer)
+    renderTimer = setTimeout(() => {
+      void requestRender()
+    }, 160)
+  }
+
+  /** 后端不可用时可手动切回前端模拟，演示不至于中断 */
+  function toggleBackend() {
+    backend.enabled = !backend.enabled
+    if (backend.enabled) {
+      void requestRender()
+    } else {
+      backend.status = 'idle'
+      backend.renderUrl = ''
+    }
+  }
+
+  async function exportProcessed(options: {
+    format: string
+    quality: number
+    maxSize: number | null
+  }): Promise<Blob> {
+    const imageId = await ensureImageId()
+    return api.exportImage({ imageId, ops: plainOps(), options })
+  }
+
+  watch(() => JSON.stringify(ops), scheduleRender)
+
+  watch(
+    () => image.value.src,
+    () => {
+      backend.imageId = ''
+      backend.renderUrl = ''
+      backend.status = 'idle'
+      uploadedFor = ''
+      void requestRender()
+    },
+  )
+
+  // 应用启动即尝试连接后端；失败会自动回落为本地模拟
+  void requestRender()
+
+
   return {
     tool,
     ops,
@@ -353,6 +513,13 @@ export const useEditorStore = defineStore('editor', () => {
     toasts,
     canUndo,
     canRedo,
+    backend,
+    backendActive,
+    backendLabel,
+    toggleBackend,
+    requestRender,
+    exportProcessed,
+    overlayFilter,
     activeCurve,
     lut,
     lutTable,

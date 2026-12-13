@@ -62,6 +62,16 @@ function compareUp() {
     </div>
 
     <button
+      class="btn mode"
+      :class="{ 'is-error': store.backend.status === 'error', 'is-off': !store.backend.enabled }"
+      :title="store.backend.enabled ? '后端像素管线渲染，点击切换为前端模拟' : '点击连接后端渲染'"
+      @click="store.toggleBackend()"
+    >
+      <span class="mode-dot" />
+      {{ store.backendLabel }}
+    </button>
+
+    <button
       class="btn compare"
       title="按住查看原图"
       @pointerdown="compareDown"
@@ -165,6 +175,32 @@ function compareUp() {
 }
 .compare {
   margin-left: 4px;
+}
+.mode {
+  gap: 6px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  font-family: var(--mono);
+  color: var(--muted);
+}
+.mode-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #40d684;
+  box-shadow: 0 0 8px rgba(64, 214, 132, 0.6);
+}
+.mode.is-error {
+  color: #f08a92;
+  border-color: rgba(240, 97, 109, 0.35);
+}
+.mode.is-error .mode-dot {
+  background: #f0616d;
+  box-shadow: 0 0 8px rgba(240, 97, 109, 0.6);
+}
+.mode.is-off .mode-dot {
+  background: #596276;
+  box-shadow: none;
 }
 .hidden-input {
   display: none;

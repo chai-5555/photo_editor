@@ -37,11 +37,22 @@ const frameStyle = computed(() => {
   }
 })
 
+const baseSrc = computed(() => {
+  if (store.showOriginal) return store.image.src
+  return store.backendActive ? store.backend.renderUrl || store.image.src : store.image.src
+})
+
 const baseStyle = computed(() => ({
-  filter: store.showOriginal ? 'none' : store.previewFilter,
+  filter: store.showOriginal
+    ? 'none'
+    : store.backendActive
+      ? store.overlayFilter
+      : store.previewFilter,
 }))
 
 function onImageLoad() {
+  // 后端预览图是降采样后的结果，不能用它覆盖原图尺寸
+  if (store.backendActive) return
   const el = imgEl.value
   if (!el) return
   store.image.width = el.naturalWidth
@@ -73,7 +84,7 @@ const faceBox = computed(() => store.ops.advanced.faceBox)
           <img
             ref="imgEl"
             class="layer base"
-            :src="store.image.src"
+            :src="baseSrc"
             alt=""
             draggable="false"
             :style="baseStyle"
@@ -83,7 +94,7 @@ const faceBox = computed(() => store.ops.advanced.faceBox)
           <img
             v-if="store.faceLayerStyle && !store.showOriginal"
             class="layer base"
-            :src="store.image.src"
+            :src="baseSrc"
             alt=""
             draggable="false"
             :style="store.faceLayerStyle"
@@ -113,7 +124,13 @@ const faceBox = computed(() => store.ops.advanced.faceBox)
       </div>
 
       <div v-if="store.showOriginal" class="badge-original">原图</div>
-      <div class="stage-hint">演示预览 · 正式版由后端像素管线渲染</div>
+      <div class="stage-hint">
+        {{
+          store.backendActive
+            ? `后端渲染 · ${store.backend.width}×${store.backend.height} 预览 · ${store.backend.applied.join(' → ')}`
+            : '前端模拟预览 · CSS / SVG 近似'
+        }}
+      </div>
     </div>
   </section>
 </template>

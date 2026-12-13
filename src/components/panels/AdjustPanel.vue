@@ -11,7 +11,7 @@ const store = useEditorStore()
     <div class="histo">
       <div class="histo-head">
         <span class="section-label">直方图</span>
-        <span class="legend-note">320px 降采样统计</span>
+        <span class="legend-note">{{ store.backendActive ? '后端统计' : '320px 降采样统计' }}</span>
       </div>
       <HistogramChart :data="store.histogram" :height="78" />
       <div class="legend">
