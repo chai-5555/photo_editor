@@ -111,8 +111,6 @@ export interface SampleImage {
   id: string
   name: string
   src: string
-  width: number
-  height: number
 }
 
 export interface ImageMeta {

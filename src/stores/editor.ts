@@ -14,9 +14,11 @@ import { histogramFrom, samplePixels } from '@/utils/histogram'
 import { filterPresets, hslRanges, watermarkPositions } from '@/data/presets'
 
 export const sampleImages: SampleImage[] = [
-  { id: 'seascape', name: '海雾散船.jpg', src: '/samples/seascape.jpg', width: 1600, height: 1067 },
-  { id: 'dogs', name: '草坪寻味.jpg', src: '/samples/dogs.jpg', width: 1600, height: 1067 },
-  { id: 'bamboo', name: '竹林向上.jpg', src: '/samples/bamboo.jpg', width: 1200, height: 1600 },
+  { id: 'landscape-1', name: '海边栈道.jpg', src: '/samples/landscape-01.jpg' },
+  { id: 'portrait-1', name: '人像.jpg', src: '/samples/portrait-01.jpg' },
+  { id: 'group-1', name: '群像.jpg', src: '/samples/group-01.jpg' },
+  { id: 'fog-1', name: '雾天道路.jpg', src: '/samples/fog-01.jpg' },
+  { id: 'landscape-2', name: '沙滩.jpg', src: '/samples/landscape-02.jpg' },
 ]
 
 const identityPoints = (): CurvePoint[] => [
@@ -68,7 +70,7 @@ const ratioValue = (ratio: string): number | null => {
 export const useEditorStore = defineStore('editor', () => {
   const tool = ref<ToolId>('adjust')
   const ops = reactive<EditorOps>(createDefaultOps())
-  const image = ref<ImageMeta>({ src: '/samples/seascape.jpg', name: '海雾散船.jpg', width: 1600, height: 1067 })
+  const image = ref<ImageMeta>({ src: '/samples/landscape-01.jpg', name: '海边栈道.jpg', width: 1260, height: 905 })
   const histogram = ref<Histogram | null>(null)
   const showOriginal = ref(false)
   const zoom = ref(1)
@@ -150,7 +152,11 @@ export const useEditorStore = defineStore('editor', () => {
     if (ops.detail.denoise > 0) list.push(`blur(${((ops.detail.denoise / 100) * 1.1).toFixed(2)}px)`)
     if (ops.advanced.dehaze > 0) {
       const k = ops.advanced.dehaze / 100
-      list.push(`contrast(${(1 + k * 0.32).toFixed(3)})`, `saturate(${(1 - k * 0.18).toFixed(3)})`)
+      list.push(
+        `contrast(${(1 + k * 0.45).toFixed(3)})`,
+        `saturate(${(1 - k * 0.2).toFixed(3)})`,
+        `brightness(${(1 - k * 0.1).toFixed(3)})`,
+      )
     }
     list.push('url(#toneFilter)')
     return list.join(' ')
@@ -277,6 +283,16 @@ export const useEditorStore = defineStore('editor', () => {
     zoom.value = 1
   }
 
+  /** 载入图片并探测真实尺寸（上传、切换素材都走这里） */
+  function loadImage(src: string, name: string) {
+    const probe = new Image()
+    probe.onload = () => {
+      setImage({ src, name, width: probe.naturalWidth, height: probe.naturalHeight })
+    }
+    probe.onerror = () => toast(`图片载入失败：${name}`)
+    probe.src = src
+  }
+
   function resetAll() {
     Object.assign(ops, createDefaultOps())
     toast('已恢复全部参数')
@@ -301,7 +317,7 @@ export const useEditorStore = defineStore('editor', () => {
     detecting.value = true
     setTimeout(() => {
       // 真实版本：POST /api/face 返回检测框；此处为界面演示占位
-      ops.advanced.faceBox = { x: 0.34, y: 0.18, w: 0.32, h: 0.38 }
+      ops.advanced.faceBox = { x: 0.36, y: 0.1, w: 0.28, h: 0.3 }
       ops.portrait.detected = true
       ops.portrait.smooth = Math.max(ops.portrait.smooth, 45)
       ops.portrait.whiten = Math.max(ops.portrait.whiten, 20)
@@ -354,6 +370,7 @@ export const useEditorStore = defineStore('editor', () => {
     faceBoxStyle,
     setTool,
     setImage,
+    loadImage,
     resetAll,
     resetTool,
     switchCurveChannel,
