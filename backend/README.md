@@ -1,6 +1,6 @@
 # PhotoLab 后端
 
-FastAPI + numpy 像素管线。第一版实现三个阶段：**geometry → tone → curve**。
+FastAPI + numpy 像素管线，已实现七个阶段：**geometry → equalize → tone → curve → color → hsl → filter**。
 
 ## 运行
 
@@ -37,11 +37,14 @@ app/
 ├── algorithms/
 │   ├── codec.py         # 解码/编码/缩放（走 np.fromfile，兼容中文路径）
 │   ├── curve.py         # Fritsch–Carlson 单调三次插值 → LUT
+│   ├── colorspace.py    # RGB ⇄ HSV（纯 numpy）
+│   ├── equalize.py      # 全局 HE 与自实现 CLAHE
+│   ├── filters.py       # 高斯、盒式（积分图）、USM、导向滤波
 │   └── histogram.py     # 直方图与统计量
 ├── pipeline/
 │   ├── engine.py        # 阶段调度 + 级联前缀哈希缓存
 │   ├── cache.py         # 按字节淘汰的 LRU
-│   └── stages/          # geometry / tone / curve
+│   └── stages/          # geometry / equalize / tone / curve / color / hsl / filter
 └── routers/             # images / render
 ```
 
@@ -60,4 +63,5 @@ cd backend
 python -m pytest -q
 ```
 
-38 个用例覆盖：曲线单调性、点运算边界、几何变换方向、级联缓存行为、接口冒烟（上传→渲染→取图→导出→304）。
+74 个用例覆盖：曲线单调性、点运算边界、几何变换方向、HSV 往返可逆性、CLAHE 块边界连续性、
+HSL 区间平滑加权、导向滤波保边、级联缓存行为、接口冒烟（上传→渲染→取图→导出→304）。
