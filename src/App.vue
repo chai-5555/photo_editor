@@ -38,10 +38,36 @@ const activePanel = computed(() => panelMap[store.tool])
 const exportFormat = ref('JPEG')
 const exportSize = ref('原始尺寸')
 const exportQuality = ref(92)
+const exporting = ref(false)
 
-function runExport() {
-  store.exportOpen = false
-  store.toast('演示版：正式版将 POST /api/export 输出全分辨率图片')
+async function runExport() {
+  if (exporting.value) return
+  const format = exportFormat.value.toLowerCase()
+  const ext = format === 'jpeg' ? 'jpg' : format
+  const maxSize = exportSize.value === '原始尺寸' ? null : Number(exportSize.value.replace(/\D/g, '')) || null
+
+  exporting.value = true
+  try {
+    const blob = await store.exportProcessed({
+      format,
+      quality: exportQuality.value,
+      maxSize,
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `photolab-${Date.now()}.${ext}`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+    store.exportOpen = false
+    store.toast('已导出全分辨率图片')
+  } catch (error) {
+    store.toast(`导出失败：${error instanceof Error ? error.message : String(error)}`)
+  } finally {
+    exporting.value = false
+  }
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -152,12 +178,18 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
               <span class="quality-value">{{ exportQuality }}</span>
             </div>
           </div>
-          <p class="modal-note">演示版不会真正下载文件；正式版由后端管线按原始分辨率重算后输出。</p>
+          <p class="modal-note">
+            {{
+              store.backend.enabled
+                ? '由后端按原始分辨率重算像素管线后输出，与预览参数一致。'
+                : '后端未连接：当前仅演示界面，导出不会真正生成文件。'
+            }}
+          </p>
           <div class="modal-actions">
             <button class="btn" @click="store.exportOpen = false">取消</button>
-            <button class="btn btn-primary" @click="runExport">
+            <button class="btn btn-primary" :disabled="exporting" @click="runExport">
               <Icon name="download" :size="15" />
-              导出
+              {{ exporting ? '导出中…' : '导出' }}
             </button>
           </div>
         </div>
