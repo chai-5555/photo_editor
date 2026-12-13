@@ -40,6 +40,7 @@ function createDefaultOps(): EditorOps {
       vibrance: 0,
     },
     color: { temperature: 0, tint: 0, filterId: 'none', filterStrength: 70 },
+    equalize: { enabled: false, strength: 45, clahe: false, clipLimit: 2 },
     detail: { sharpen: 0, denoise: 0, clarity: 0 },
     crop: { ratio: 'free', rotate: 0, flipH: false, flipV: false },
     hsl: { range: 'orange', hue: zero(), saturation: zero(), luminance: zero() },
@@ -204,14 +205,11 @@ export const useEditorStore = defineStore('editor', () => {
   const sharpenAmount = computed(() => (ops.detail.sharpen / 100) * 0.9)
 
   /**
-   * 后端模式下只剩"后端尚未实现"的效果需要浏览器近似：
-   * 预设滤镜、锐化、降噪、去雾。点运算与曲线已由后端完成，不能再叠加。
+   * 后端模式下只剩"后端尚未实现"的效果需要浏览器近似：目前只有去雾。
+   * 点运算、曲线、均衡、色彩、HSL、细节都已由后端完成，不能再叠加。
    */
   const overlayFilter = computed(() => {
     const list: string[] = []
-    if (presetCss.value) list.push(presetCss.value)
-    if (ops.detail.sharpen > 0) list.push('url(#sharpenFilter)')
-    if (ops.detail.denoise > 0) list.push(`blur(${((ops.detail.denoise / 100) * 1.1).toFixed(2)}px)`)
     if (ops.advanced.dehaze > 0) {
       const k = ops.advanced.dehaze / 100
       list.push(
@@ -225,6 +223,7 @@ export const useEditorStore = defineStore('editor', () => {
 
   /* ---------------- 叠加层 ---------------- */
   const temperatureLayer = computed(() => {
+    if (backendActive.value) return '' // 色温已由后端白平衡处理
     const t = ops.color.temperature / 100
     if (Math.abs(t) < 0.01) return ''
     const color = t > 0 ? `rgba(255,166,74,${(t * 0.3).toFixed(3)})` : `rgba(70,150,255,${(-t * 0.3).toFixed(3)})`
@@ -232,6 +231,7 @@ export const useEditorStore = defineStore('editor', () => {
   })
 
   const tintLayer = computed(() => {
+    if (backendActive.value) return ''
     const g = ops.color.tint / 100
     if (Math.abs(g) < 0.01) return ''
     const color = g > 0 ? `rgba(214,86,236,${(g * 0.22).toFixed(3)})` : `rgba(88,210,140,${(-g * 0.22).toFixed(3)})`

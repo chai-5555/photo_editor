@@ -62,7 +62,8 @@ function pickFilter(id: string) {
     </div>
 
     <p class="hint">
-      正式版滤镜在 LAB / HSV 空间做通道混合，并以 LUT 方式缓存，避免逐像素重复计算。
+      滤镜由后端实现为一组基础变换的参数组合（色温偏移 / 饱和度 / 对比度 / 黑位抬升），
+      参数表见 <code>backend/app/pipeline/stages/color.py</code>。
     </p>
   </div>
 </template>

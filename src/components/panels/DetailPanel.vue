@@ -21,8 +21,8 @@ const store = useEditorStore()
     </div>
 
     <p class="hint">
-      演示版用 CSS / SVG 滤镜近似呈现；正式版由后端 numpy 实现卷积核，支持半径与阈值参数，并可在报告中给出
-      运行耗时与 PSNR 对比。
+      后端实现：可分离高斯 + USM 锐化、自导向滤波降噪（O(N)）、积分图盒式滤波做局部对比。
+      勾选后由 FastAPI 管线计算，预览与导出一致。
     </p>
   </div>
 </template>
