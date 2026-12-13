@@ -110,6 +110,28 @@ def test_export_returns_attachment(client, image_bytes):
     assert resp.content[:8] == b"\x89PNG\r\n\x1a\n"
 
 
+def test_render_with_all_stages(client, image_bytes):
+    meta = upload(client, image_bytes)
+    resp = client.post(
+        "/api/v1/render",
+        json={
+            "imageId": meta["imageId"],
+            "ops": {
+                "equalize": {"enabled": True, "strength": 40, "clahe": True},
+                "basic": {"brightness": 10},
+                "color": {"temperature": 30, "tint": 10},
+                "hsl": {"hue": {"red": 20}, "saturation": {"green": 30}},
+                "detail": {"sharpen": 25, "denoise": 20, "clarity": 15},
+            },
+            "maxSize": 256,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["appliedStages"] == ["equalize", "tone", "color", "hsl", "filter"]
+    assert sum(body["histogram"]["g"]) == body["width"] * body["height"]
+
+
 def test_unknown_image_returns_404(client):
     resp = client.post("/api/v1/render", json={"imageId": "img_missing", "ops": {}})
     assert resp.status_code == 404

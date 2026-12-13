@@ -11,9 +11,19 @@ import numpy as np
 
 from ..schemas import Ops
 from .cache import NodeCache
-from .stages import curve, geometry, tone
+from .stages import color, curve, equalize, filter as filter_stage, geometry, hsl, tone
 
-STAGES = [geometry.STAGE, tone.STAGE, curve.STAGE]
+# 顺序即语义：几何 → 均衡 → 点运算 → 色彩 → HSL → 细节
+# 每个阶段都依赖前一个阶段的输出，不可交换（详见 docs/design.md 3.3）
+STAGES = [
+    geometry.STAGE,
+    equalize.STAGE,
+    tone.STAGE,
+    curve.STAGE,
+    color.STAGE,
+    hsl.STAGE,
+    filter_stage.STAGE,
+]
 
 
 def _sha(text: str) -> str:
