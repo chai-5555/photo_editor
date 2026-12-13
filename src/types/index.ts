@@ -33,6 +33,13 @@ export interface ColorOps {
   filterStrength: number
 }
 
+export interface EqualizeOps {
+  enabled: boolean
+  strength: number
+  clahe: boolean
+  clipLimit: number
+}
+
 export interface DetailOps {
   sharpen: number
   denoise: number
@@ -100,6 +107,7 @@ export interface EditorOps {
   color: ColorOps
   detail: DetailOps
   crop: CropOps
+  equalize: EqualizeOps
   hsl: HslOps
   portrait: PortraitOps
   text: TextOps

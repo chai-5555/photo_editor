@@ -48,12 +48,51 @@ class CurveOps(BaseModel):
     points: dict[str, list[CurvePoint]] = Field(default_factory=dict)
 
 
+class EqualizeOps(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool = False
+    strength: int = 0
+    clahe: bool = False
+    clipLimit: float = 2.0
+
+
+class ColorOps(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    temperature: int = 0
+    tint: int = 0
+    filterId: str = "none"
+    filterStrength: int = 70
+
+
+class HslOps(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    range: str = "red"
+    hue: dict[str, int] = Field(default_factory=dict)
+    saturation: dict[str, int] = Field(default_factory=dict)
+    luminance: dict[str, int] = Field(default_factory=dict)
+
+
+class DetailOps(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    sharpen: int = 0
+    denoise: int = 0
+    clarity: int = 0
+
+
 class Ops(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     crop: CropOps = Field(default_factory=CropOps)
+    equalize: EqualizeOps = Field(default_factory=EqualizeOps)
     basic: BasicOps = Field(default_factory=BasicOps)
     curve: CurveOps = Field(default_factory=CurveOps)
+    color: ColorOps = Field(default_factory=ColorOps)
+    hsl: HslOps = Field(default_factory=HslOps)
+    detail: DetailOps = Field(default_factory=DetailOps)
 
 
 class RenderRequest(BaseModel):

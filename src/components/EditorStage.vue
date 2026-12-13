@@ -127,7 +127,9 @@ const faceBox = computed(() => store.ops.advanced.faceBox)
       <div class="stage-hint">
         {{
           store.backendActive
-            ? `后端渲染 · ${store.backend.width}×${store.backend.height} 预览 · ${store.backend.applied.join(' → ')}`
+            ? `后端渲染 · ${store.backend.width}×${store.backend.height} 预览${
+                store.backend.applied.length ? ' · ' + store.backend.applied.join(' → ') : ' · 原图'
+              }`
             : '前端模拟预览 · CSS / SVG 近似'
         }}
       </div>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SliderRow from '@/components/controls/SliderRow.vue'
+import ToggleRow from '@/components/controls/ToggleRow.vue'
 import HistogramChart from '@/components/HistogramChart.vue'
 import { useEditorStore } from '@/stores/editor'
 
@@ -38,7 +39,30 @@ const store = useEditorStore()
       <SliderRow v-model="store.ops.basic.vibrance" label="鲜艳度" />
     </div>
 
-    <p class="hint">高光 / 阴影与曲线共用同一张 256 级 LUT，保证色调映射连续不跳变。</p>
+    <div class="group">
+      <span class="section-label">直方图均衡</span>
+      <ToggleRow v-model="store.ops.equalize.enabled" label="自动均衡" hint="按累积分布重映射亮度" />
+      <SliderRow
+        v-model="store.ops.equalize.strength"
+        label="强度"
+        :min="0"
+        :max="100"
+        :disabled="!store.ops.equalize.enabled"
+      />
+      <ToggleRow v-model="store.ops.equalize.clahe" label="CLAHE" hint="分块 + 裁剪 + 双线性插值" />
+      <SliderRow
+        v-model="store.ops.equalize.clipLimit"
+        label="裁剪系数"
+        :min="1"
+        :max="6"
+        :step="0.5"
+        :disabled="!store.ops.equalize.enabled || !store.ops.equalize.clahe"
+      />
+    </div>
+
+    <p class="hint">
+      高光 / 阴影与曲线共用同一张 256 级 LUT；均衡化只作用于 HSV 的 V 通道，不会改变色相。
+    </p>
   </div>
 </template>
 

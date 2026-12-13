@@ -4,7 +4,17 @@ import numpy as np
 
 from app.pipeline import engine
 from app.pipeline.cache import NodeCache
-from app.schemas import BasicOps, CropOps, CurveOps, CurvePoint, Ops
+from app.schemas import (
+    BasicOps,
+    ColorOps,
+    CropOps,
+    CurveOps,
+    CurvePoint,
+    DetailOps,
+    EqualizeOps,
+    HslOps,
+    Ops,
+)
 
 
 def make_image() -> np.ndarray:
@@ -16,6 +26,39 @@ def test_stage_order_is_fixed():
     ops = Ops(crop=CropOps(rotate=90), basic=BasicOps(brightness=30))
     _, applied, _ = engine.run(make_image(), ops, "img_test", None)
     assert applied == ["geometry", "tone"]
+
+
+def test_full_pipeline_runs_all_seven_stages_in_order():
+    img = make_image()
+    ops = Ops(
+        crop=CropOps(rotate=90),
+        equalize=EqualizeOps(enabled=True, strength=50),
+        basic=BasicOps(brightness=10, contrast=10),
+        curve=CurveOps(points={"rgb": [CurvePoint(x=0, y=0), CurvePoint(x=1, y=0.9)]}),
+        color=ColorOps(temperature=20),
+        hsl=HslOps(hue={"red": 30}),
+        detail=DetailOps(sharpen=20),
+    )
+    out, applied, _ = engine.run(img, ops, "img_full", None)
+    assert applied == ["geometry", "equalize", "tone", "curve", "color", "hsl", "filter"]
+    assert out.dtype == np.float32
+    assert out.min() >= 0.0 and out.max() <= 1.0
+
+
+def test_cascade_cache_with_seven_stages():
+    cache = NodeCache()
+    img = make_image()
+    base = dict(basic=BasicOps(brightness=20), color=ColorOps(temperature=15))
+    first = Ops(**base, detail=DetailOps(sharpen=30))
+    engine.run(img, first, "img_cascade", cache)
+    misses_after_first = cache.misses
+
+    # 只改最后的细节阶段：前面 4 个阶段应全部命中
+    second = Ops(**base, detail=DetailOps(sharpen=70))
+    _, applied, all_hit = engine.run(img, second, "img_cascade", cache)
+    assert applied == ["tone", "color", "filter"]
+    assert cache.misses == misses_after_first + 1  # 只有 filter 未命中
+    assert all_hit is False
 
 
 def test_noop_pipeline_returns_same_array():
