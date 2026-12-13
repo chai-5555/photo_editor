@@ -34,8 +34,8 @@ const store = useEditorStore()
     <ToggleRow v-model="store.ops.portrait.showBox" label="显示人脸框" hint="检测框仅用于调试与展示" />
 
     <p class="hint">
-      椭圆掩膜 + 高斯羽化，只在掩膜内做保边平滑与提亮；掩膜外像素完全不变。演示版用模糊近似，正式版为双边滤波 +
-      频率分离。
+      后端 OpenCV Haar 级联检测人脸 → 椭圆掩膜羽化 → 导向滤波磨皮 + gamma 美白 + 局部 warp 瘦脸。
+      掩膜外像素逐位不变，这正是「只对人脸美颜」的实现方式。
     </p>
   </div>
 </template>

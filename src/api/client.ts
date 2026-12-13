@@ -44,6 +44,22 @@ export interface ExportPayload {
   options: { format: string; quality: number; maxSize: number | null }
 }
 
+export interface FaceBox {
+  x: number
+  y: number
+  w: number
+  h: number
+  score: number
+}
+
+export interface FaceDetectResult {
+  faces: FaceBox[]
+  backend: string
+  available: boolean
+  imageSize: [number, number]
+  timeMs: number
+}
+
 async function jsonFetch<T>(path: string, init?: RequestInit, timeoutMs = 15000): Promise<T> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -85,6 +101,18 @@ export const api = {
         body: JSON.stringify(payload),
       },
       20000,
+    )
+  },
+
+  detectFaces(payload: { imageId: string; maxSize?: number }) {
+    return jsonFetch<FaceDetectResult>(
+      '/faces/detect',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      30000,
     )
   },
 

@@ -205,21 +205,10 @@ export const useEditorStore = defineStore('editor', () => {
   const sharpenAmount = computed(() => (ops.detail.sharpen / 100) * 0.9)
 
   /**
-   * 后端模式下只剩"后端尚未实现"的效果需要浏览器近似：目前只有去雾。
-   * 点运算、曲线、均衡、色彩、HSL、细节都已由后端完成，不能再叠加。
+   * 后端模式下所有效果都在像素管线里完成，浏览器不需要再叠加任何滤镜。
+   * 保留这个 computed 是为了后端未连接时的降级路径。
    */
-  const overlayFilter = computed(() => {
-    const list: string[] = []
-    if (ops.advanced.dehaze > 0) {
-      const k = ops.advanced.dehaze / 100
-      list.push(
-        `contrast(${(1 + k * 0.45).toFixed(3)})`,
-        `saturate(${(1 - k * 0.2).toFixed(3)})`,
-        `brightness(${(1 - k * 0.1).toFixed(3)})`,
-      )
-    }
-    return list.length ? list.join(' ') : 'none'
-  })
+  const overlayFilter = computed(() => 'none')
 
   /* ---------------- 叠加层 ---------------- */
   const temperatureLayer = computed(() => {
@@ -288,6 +277,8 @@ export const useEditorStore = defineStore('editor', () => {
   })
 
   const faceLayerStyle = computed(() => {
+    // 后端已接管美颜，浏览器不再叠加模糊层
+    if (backendActive.value) return null
     const box = ops.advanced.faceBox
     const p = ops.portrait
     if (!box || !p.detected) return null
@@ -377,18 +368,34 @@ export const useEditorStore = defineStore('editor', () => {
     ops.curve.points[ops.curve.channel] = points
   }
 
-  function detectFace() {
+  async function detectFace() {
     if (detecting.value) return
     detecting.value = true
-    setTimeout(() => {
-      // 真实版本：POST /api/face 返回检测框；此处为界面演示占位
+    try {
+      const imageId = await ensureImageId()
+      const result = await api.detectFaces({ imageId, maxSize: 640 })
+      if (!result.faces.length) {
+        ops.advanced.faceBox = null
+        ops.portrait.detected = false
+        toast(`未检测到人脸 · ${Math.round(result.timeMs)}ms`)
+        return
+      }
+      const first = result.faces[0]
+      ops.advanced.faceBox = { x: first.x, y: first.y, w: first.w, h: first.h }
+      ops.portrait.detected = true
+      ops.portrait.smooth = Math.max(ops.portrait.smooth, 45)
+      ops.portrait.whiten = Math.max(ops.portrait.whiten, 20)
+      toast(`检测到 ${result.faces.length} 张人脸 · ${Math.round(result.timeMs)}ms`)
+    } catch {
+      // 后端不可用时退回占位框，保证界面演示不中断
       ops.advanced.faceBox = { x: 0.36, y: 0.1, w: 0.28, h: 0.3 }
       ops.portrait.detected = true
       ops.portrait.smooth = Math.max(ops.portrait.smooth, 45)
       ops.portrait.whiten = Math.max(ops.portrait.whiten, 20)
+      toast('后端未连接，使用占位检测框')
+    } finally {
       detecting.value = false
-      toast('检测到 1 张人脸（演示占位）')
-    }, 620)
+    }
   }
 
   function clearFace() {
