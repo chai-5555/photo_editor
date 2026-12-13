@@ -1,0 +1,172 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import Icon from '@/components/Icon.vue'
+import { useEditorStore } from '@/stores/editor'
+
+const store = useEditorStore()
+const fileInput = ref<HTMLInputElement>()
+
+function pickFile() {
+  fileInput.value?.click()
+}
+
+function onFileChange(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  const url = URL.createObjectURL(file)
+  const probe = new Image()
+  probe.onload = () => {
+    store.setImage({ src: url, name: file.name, width: probe.naturalWidth, height: probe.naturalHeight })
+    store.toast(`已载入 ${file.name}`)
+  }
+  probe.src = url
+  ;(event.target as HTMLInputElement).value = ''
+}
+
+function compareDown() {
+  store.showOriginal = true
+}
+function compareUp() {
+  store.showOriginal = false
+}
+</script>
+
+<template>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">
+        <span class="brand-dot" />
+      </span>
+      <span class="brand-text">
+        <span class="brand-name">PhotoLab</span>
+        <span class="brand-sub">DSP PRACTICE</span>
+      </span>
+    </div>
+
+    <span class="sep" />
+
+    <div class="file">
+      <span class="file-name">{{ store.image.name }}</span>
+      <span class="file-meta">{{ store.image.width }} × {{ store.image.height }} · 12.4 MP</span>
+    </div>
+
+    <span class="spacer" />
+
+    <div class="history">
+      <button class="btn btn-ghost btn-icon" :disabled="!store.canUndo" title="撤销 (Ctrl+Z)" @click="store.undo()">
+        <Icon name="undo" />
+      </button>
+      <button class="btn btn-ghost btn-icon" :disabled="!store.canRedo" title="重做 (Ctrl+Shift+Z)" @click="store.redo()">
+        <Icon name="redo" />
+      </button>
+    </div>
+
+    <button
+      class="btn compare"
+      title="按住查看原图"
+      @pointerdown="compareDown"
+      @pointerup="compareUp"
+      @pointerleave="compareUp"
+    >
+      <Icon name="eye" :size="15" />
+      对比
+    </button>
+
+    <button class="btn" @click="pickFile">
+      <Icon name="upload" :size="15" />
+      上传
+    </button>
+    <input ref="fileInput" type="file" accept="image/*" class="hidden-input" @change="onFileChange" />
+
+    <button class="btn btn-primary" @click="store.exportOpen = true">
+      <Icon name="download" :size="15" />
+      导出
+    </button>
+  </header>
+</template>
+
+<style scoped>
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 58px;
+  padding: 0 14px 0 16px;
+  background: rgba(15, 18, 24, 0.86);
+  border-bottom: 1px solid var(--line-soft);
+  backdrop-filter: blur(14px);
+  z-index: 5;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.brand-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #8b6dff, #4f8dff 60%, #22d3ee);
+  box-shadow: 0 4px 14px rgba(124, 92, 255, 0.35);
+}
+.brand-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #fff;
+}
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.05;
+}
+.brand-name {
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.brand-sub {
+  font-size: 8.5px;
+  letter-spacing: 0.16em;
+  color: var(--muted-2);
+  margin-top: 2px;
+}
+.sep {
+  width: 1px;
+  height: 22px;
+  background: var(--line);
+  margin: 0 2px;
+}
+.file {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  min-width: 0;
+}
+.file-name {
+  font-size: 12.5px;
+  color: var(--text-2);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-meta {
+  font-size: 10.5px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+.history {
+  display: flex;
+  gap: 2px;
+}
+.compare {
+  margin-left: 4px;
+}
+.hidden-input {
+  display: none;
+}
+</style>
