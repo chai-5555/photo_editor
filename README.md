@@ -6,6 +6,14 @@
 > 只包含界面与交互，所有像素运算尚未接入。界面里的预览使用浏览器端 CSS / SVG 滤镜近似模拟，
 > 正式版本会由后端 FastAPI + numpy 管线逐像素渲染，前端只负责发送「操作栈」。
 
+## 界面预览
+
+| 调节（直方图 + 滑杆） | 曲线（单调三次插值 + LUT） |
+| --- | --- |
+| ![调节面板](docs/screenshots/01-overview.jpg) | ![曲线面板](docs/screenshots/02-curve.jpg) |
+| **人像（仅人脸区域磨皮）** | **高级（暗通道去雾 / 可见水印）** |
+| ![人像面板](docs/screenshots/03-portrait.jpg) | ![高级面板](docs/screenshots/04-advanced.jpg) |
+
 ## 功能规划
 
 | 分类 | 功能 | 状态 |
