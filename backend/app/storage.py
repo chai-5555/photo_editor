@@ -1,0 +1,134 @@
+"""临时文件存储：上传的图片与渲染结果都放在这里，进程退出即失效。"""
+
+import io
+import threading
+import time
+import uuid
+from collections import OrderedDict
+from dataclasses import dataclass
+from pathlib import Path
+
+from PIL import Image, ImageOps
+
+from .config import ALLOWED_FORMATS, IMAGE_TTL_SECONDS, STORAGE_DIR
+
+_LOCK = threading.Lock()
+
+
+@dataclass
+class ImageRecord:
+    id: str
+    dir: Path
+    original: Path
+    source: Path
+    width: int
+    height: int
+    format: str
+    bytes: int
+    created: float
+
+
+class ImageError(Exception):
+    """上传相关错误，带 HTTP 语义。"""
+
+    def __init__(self, code: str, message: str, status: int = 400):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+
+
+_IMAGES: dict[str, ImageRecord] = {}
+
+
+def save_image(data: bytes, filename: str = "upload") -> ImageRecord:
+    try:
+        pil = Image.open(io.BytesIO(data))
+        pil.load()
+    except Exception as exc:  # noqa: BLE001
+        raise ImageError("DECODE_FAILED", f"无法解析图片: {exc}", 422) from exc
+
+    fmt = (pil.format or "JPEG").upper()
+    if fmt == "JPG":
+        fmt = "JPEG"
+    if fmt not in ALLOWED_FORMATS:
+        raise ImageError("UNSUPPORTED_FORMAT", f"不支持的格式: {fmt}", 415)
+
+    # EXIF 方向归一 + 统一转 RGB
+    pil = ImageOps.exif_transpose(pil).convert("RGB")
+    width, height = pil.size
+
+    image_id = "img_" + uuid.uuid4().hex[:12]
+    directory = STORAGE_DIR / image_id
+    directory.mkdir(parents=True, exist_ok=True)
+
+    original_path = directory / f"original.{fmt.lower()}"
+    original_path.write_bytes(data)
+    source_path = directory / "source.png"
+    pil.save(source_path, format="PNG")
+
+    record = ImageRecord(
+        id=image_id,
+        dir=directory,
+        original=original_path,
+        source=source_path,
+        width=width,
+        height=height,
+        format=fmt.lower(),
+        bytes=len(data),
+        created=time.time(),
+    )
+    with _LOCK:
+        _IMAGES[image_id] = record
+    return record
+
+
+def get_image(image_id: str) -> ImageRecord | None:
+    with _LOCK:
+        record = _IMAGES.get(image_id)
+    if record is None:
+        return None
+    if time.time() - record.created > IMAGE_TTL_SECONDS:
+        return None
+    return record
+
+
+def cleanup() -> int:
+    """清理过期图片，返回删除数量。"""
+    now = time.time()
+    removed = 0
+    with _LOCK:
+        for image_id, record in list(_IMAGES.items()):
+            if now - record.created > IMAGE_TTL_SECONDS:
+                _IMAGES.pop(image_id, None)
+                removed += 1
+    return removed
+
+
+class RenderStore:
+    """渲染结果（编码后的字节）缓存，供 GET /renders/{id} 取图。"""
+
+    def __init__(self, max_entries: int = 64, max_bytes: int = 160 * 1024 * 1024):
+        self.max_entries = max_entries
+        self.max_bytes = max_bytes
+        self._data: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
+        self._bytes = 0
+        self._lock = threading.Lock()
+
+    def put(self, data: bytes, media_type: str) -> str:
+        render_id = "rd_" + uuid.uuid4().hex[:16]
+        with self._lock:
+            self._data[render_id] = (data, media_type)
+            self._bytes += len(data)
+            while self._data and (self._bytes > self.max_bytes or len(self._data) > self.max_entries):
+                _, (payload, _) = self._data.popitem(last=False)
+                self._bytes -= len(payload)
+        return render_id
+
+    def get(self, render_id: str) -> tuple[bytes, str] | None:
+        with self._lock:
+            item = self._data.get(render_id)
+            if item is None:
+                return None
+            self._data.move_to_end(render_id)
+            return item

@@ -12,3 +12,11 @@ pnpm-debug.log*
 .env
 .env.*
 !.env.example
+
+# Python / 后端
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+backend/storage/
