@@ -52,6 +52,21 @@ Git Bash / macOS / Linux 也可以直接运行 `bash scripts/dev.sh`。
 
 启动后打开 <http://127.0.0.1:5273/>。如果只起了前端，页面仍能打开，但顶栏会显示「后端离线 · 本地模拟」。
 
+### Docker（可选，一条命令）
+
+需要先启动 Docker Desktop。然后在仓库根目录执行：
+
+```bash
+docker compose up --build -d
+```
+
+- 打开 <http://localhost:8888/>（Nginx 托管前端并反代 `/api` 到后端容器；本机 8080 端口被系统保留，所以用 8888）
+- 接口文档：<http://localhost:8000/docs>
+- 停止并清理容器：`docker compose down`
+- 首次构建会下载基础镜像并安装依赖，需要几分钟；之后启动很快。
+
+容器里后端使用 `python:3.12-slim`，并安装了 `fonts-wqy-zenhei` 供水印/文字渲染中文。
+
 Vite 已配置 `/api` → `127.0.0.1:8000` 代理，无需额外跨域配置。后端接口文档在 <http://127.0.0.1:8000/docs>。
 
 ## 功能规划

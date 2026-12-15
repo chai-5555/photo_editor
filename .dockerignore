@@ -1,0 +1,13 @@
+node_modules
+dist
+.venv
+.git
+.gitignore
+.gitattributes
+.github
+docs
+backend
+scripts
+*.md
+*.log
+tmp*.pem

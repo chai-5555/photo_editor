@@ -17,8 +17,9 @@ FONT_CANDIDATES = [
     r"C:\Windows\Fonts\msyhbd.ttc",
     r"C:\Windows\Fonts\simhei.ttf",
     r"C:\Windows\Fonts\simsun.ttc",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    # Linux 容器：文泉驿正黑（支持中文），必须排在 DejaVu 之前——DejaVu 没有中文字形
     "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 ]
 
 

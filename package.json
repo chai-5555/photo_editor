@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@11.28.5",
   "description": "数字信号与图像处理实践 —— 前后端分离的在线修图系统（前端）",
   "scripts": {
     "dev": "vite",
