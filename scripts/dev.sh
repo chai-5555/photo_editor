@@ -27,4 +27,8 @@ echo "[dev] 启动后端 http://127.0.0.1:8000"
 
 sleep 1.5
 echo "[dev] 启动前端 http://127.0.0.1:5273"
-pnpm dev
+if command -v pnpm >/dev/null 2>&1; then
+  pnpm dev
+else
+  npm run dev
+fi

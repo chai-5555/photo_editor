@@ -25,20 +25,34 @@
 
 ## 运行
 
-需要 Node 18+ 与 Python 3.10+。两个服务分别启动（或直接 `bash scripts/dev.sh`）：
+需要 Node 18+ 与 Python 3.10+。
 
-```bash
-# 终端 1：后端
+### Windows：双击脚本（推荐）
+
+- **一键启动**：双击 `scripts\start-all.bat`，会自动打开两个黑色窗口（后端 8000、前端 5273）并在几秒后打开浏览器。
+- 也可以分开启动：`scripts\start-backend.bat`、`scripts\start-frontend.bat`。
+- 第一次运行会自动创建 `.venv` 虚拟环境并安装依赖（需要联网，可能要等一两分钟）。
+- **停止服务**：关闭那两个黑色窗口（或按 Ctrl+C）。
+
+### 手动启动（两个终端）
+
+```bat
+REM 终端 1：后端（在仓库根目录）
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 cd backend
-python -m pip install -r requirements.txt
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# 终端 2：前端（仓库根目录）
-pnpm install
-pnpm dev        # http://127.0.0.1:5273
+REM 终端 2：前端（在仓库根目录）
+npm install
+npm run dev
 ```
 
-Vite 已配置 `/api` → `127.0.0.1:8000` 代理，无需额外跨域配置。接口文档在 <http://127.0.0.1:8000/docs>。
+Git Bash / macOS / Linux 也可以直接运行 `bash scripts/dev.sh`。
+
+启动后打开 <http://127.0.0.1:5273/>。如果只起了前端，页面仍能打开，但顶栏会显示「后端离线 · 本地模拟」。
+
+Vite 已配置 `/api` → `127.0.0.1:8000` 代理，无需额外跨域配置。后端接口文档在 <http://127.0.0.1:8000/docs>。
 
 ## 功能规划
 
