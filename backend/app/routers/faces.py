@@ -2,10 +2,11 @@
 
 import time
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from ..algorithms import codec, face
 from ..config import PREVIEW_MAX_SIZE
+from ..dependencies import get_current_user
 from ..schemas import FaceDetectRequest
 from ..storage import get_image
 
@@ -13,8 +14,8 @@ router = APIRouter(tags=["faces"])
 
 
 @router.post("/faces/detect")
-def detect_faces(req: FaceDetectRequest) -> dict:
-    record = get_image(req.imageId)
+def detect_faces(req: FaceDetectRequest, user: dict = Depends(get_current_user)) -> dict:
+    record = get_image(req.imageId, user["id"])
     if record is None:
         raise HTTPException(
             status_code=404,

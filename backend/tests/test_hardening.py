@@ -1,4 +1,4 @@
-﻿"""加固回归测试：内存上限、过期/孤儿文件清理、上传尺寸校验。"""
+"""加固回归测试：内存上限、过期/孤儿文件清理、上传尺寸校验。"""
 
 import io
 import time
@@ -33,7 +33,7 @@ def test_save_image_rejects_oversized_before_storing(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "_IMAGES", {})
 
     with pytest.raises(ImageError) as exc:
-        storage.save_image(_png(4097, 8), "wide.png")
+        storage.save_image(_png(4097, 8), 1, "wide.png")
 
     assert exc.value.code == "IMAGE_TOO_LARGE"
     assert list(tmp_path.iterdir()) == []
@@ -43,7 +43,7 @@ def test_save_image_rejects_oversized_before_storing(tmp_path, monkeypatch):
 def test_cleanup_removes_expired_directories(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "STORAGE_DIR", tmp_path)
     monkeypatch.setattr(storage, "_IMAGES", {})
-    record = storage.save_image(_png(), "expired.png")
+    record = storage.save_image(_png(), 1, "expired.png")
     assert record.dir.is_dir()
 
     record.created -= IMAGE_TTL_SECONDS + 1
@@ -55,7 +55,7 @@ def test_cleanup_removes_expired_directories(tmp_path, monkeypatch):
 def test_startup_removes_orphan_directories(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "STORAGE_DIR", tmp_path)
     monkeypatch.setattr(storage, "_IMAGES", {})
-    keep = storage.save_image(_png(), "tracked.png")
+    keep = storage.save_image(_png(), 1, "tracked.png")
     orphan = tmp_path / "img_orphan001"
     orphan.mkdir()
     (orphan / "source.png").write_bytes(_png())
@@ -71,7 +71,7 @@ def test_lifespan_periodically_cleans_expired_images(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "STORAGE_DIR", tmp_path)
     monkeypatch.setattr(storage, "_IMAGES", {})
     monkeypatch.setattr(main_module, "CLEANUP_INTERVAL_SECONDS", 0.05, raising=False)
-    record = storage.save_image(_png(), "stale.png")
+    record = storage.save_image(_png(), 1, "stale.png")
     record.created -= IMAGE_TTL_SECONDS + 1
 
     with TestClient(main_module.app):

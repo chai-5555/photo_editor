@@ -3,10 +3,11 @@
 import hashlib
 import time
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from ..algorithms import codec, histogram
 from ..config import PREVIEW_MAX_SIZE, PREVIEW_MAX_SIZE_LIMIT, PREVIEW_QUALITY
+from ..dependencies import get_current_user
 from ..pipeline import engine
 from ..pipeline.cache import NodeCache
 from ..schemas import ExportRequest, RenderRequest, RenderResponse
@@ -25,8 +26,8 @@ def _clamp(value: int, low: int, high: int) -> int:
 
 
 @router.post("/render", response_model=RenderResponse)
-def render_preview(req: RenderRequest) -> RenderResponse:
-    record = get_image(req.imageId)
+def render_preview(req: RenderRequest, user: dict = Depends(get_current_user)) -> RenderResponse:
+    record = get_image(req.imageId, user["id"])
     if record is None:
         raise HTTPException(
             status_code=404,
@@ -43,7 +44,7 @@ def render_preview(req: RenderRequest) -> RenderResponse:
 
     quality = _clamp(req.quality or PREVIEW_QUALITY, 40, 100)
     payload, media_type = codec.encode(out, "jpeg", quality)
-    render_id = RENDERS.put(payload, media_type)
+    render_id = RENDERS.put(payload, media_type, user["id"])
 
     elapsed = (time.perf_counter() - started) * 1000.0
     height, width = out.shape[:2]
@@ -61,8 +62,8 @@ def render_preview(req: RenderRequest) -> RenderResponse:
 
 
 @router.get("/renders/{render_id}")
-def get_render(render_id: str, request: Request) -> Response:
-    item = RENDERS.get(render_id)
+def get_render(render_id: str, request: Request, user: dict = Depends(get_current_user)) -> Response:
+    item = RENDERS.get(render_id, user["id"])
     if item is None:
         raise HTTPException(
             status_code=404,
@@ -73,18 +74,21 @@ def get_render(render_id: str, request: Request) -> Response:
     etag = '"' + hashlib.sha256(payload).hexdigest()[:16] + '"'
 
     if request.headers.get("if-none-match") == etag:
-        return Response(status_code=304, headers={"ETag": etag})
+        return Response(
+            status_code=304,
+            headers={"ETag": etag, "Cache-Control": "private, no-store"},
+        )
 
     return Response(
         content=payload,
         media_type=media_type,
-        headers={"ETag": etag, "Cache-Control": "private, max-age=600"},
+        headers={"ETag": etag, "Cache-Control": "private, no-store"},
     )
 
 
 @router.post("/export")
-def export_image(req: ExportRequest) -> Response:
-    record = get_image(req.imageId)
+def export_image(req: ExportRequest, user: dict = Depends(get_current_user)) -> Response:
+    record = get_image(req.imageId, user["id"])
     if record is None:
         raise HTTPException(
             status_code=404,
@@ -111,10 +115,11 @@ def export_image(req: ExportRequest) -> Response:
             "Content-Disposition": f'attachment; filename="{filename}"',
             "X-Render-Time-Ms": f"{elapsed:.0f}",
             "Access-Control-Expose-Headers": "X-Render-Time-Ms, Content-Disposition",
+            "Cache-Control": "no-store",
         },
     )
 
 
 @router.get("/cache/stats")
-def cache_stats() -> dict:
+def cache_stats(user: dict = Depends(get_current_user)) -> dict:
     return CACHE.stats()
