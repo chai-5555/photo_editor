@@ -32,8 +32,9 @@ function compareUp() {
   store.showOriginal = false
 }
 
-function logout() {
-  void auth.logout()
+async function logout() {
+  const ok = await auth.logout()
+  if (!ok) store.toast(auth.error || '退出失败，请重试')
 }
 </script>
 
@@ -91,7 +92,7 @@ function logout() {
     <span v-if="auth.user" class="user" :title="`当前用户：${auth.user.username}`">
       {{ auth.user.username }}
     </span>
-    <button class="btn btn-ghost" title="退出登录" @click="logout">退出</button>
+    <button class="btn btn-ghost" :disabled="auth.submitting" title="退出登录" @click="logout">退出</button>
 
     <button class="btn" @click="pickFile">
       <Icon name="upload" :size="15" />

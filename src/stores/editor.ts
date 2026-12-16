@@ -121,12 +121,13 @@ export const useEditorStore = defineStore('editor', () => {
   const snapshots = ref<string[]>([JSON.stringify(ops)])
   const future = ref<string[]>([])
   let restoring = false
+  let resetting = false
   let commitTimer: ReturnType<typeof setTimeout> | null = null
 
   watch(
     () => JSON.stringify(ops),
     () => {
-      if (restoring) return
+      if (restoring || resetting) return
       if (commitTimer) clearTimeout(commitTimer)
       commitTimer = setTimeout(() => {
         const current = JSON.stringify(ops)
@@ -508,11 +509,17 @@ export const useEditorStore = defineStore('editor', () => {
     return api.exportImage({ imageId, ops: plainOps(), options })
   }
 
-  watch(() => JSON.stringify(ops), scheduleRender)
+  watch(
+    () => JSON.stringify(ops),
+    () => {
+      if (!resetting) scheduleRender()
+    },
+  )
 
   watch(
     () => image.value.src,
     () => {
+      if (resetting) return
       backend.imageId = ''
       backend.renderUrl = ''
       backend.status = 'idle'
@@ -521,8 +528,58 @@ export const useEditorStore = defineStore('editor', () => {
     },
   )
 
-  // 应用启动即尝试连接后端；失败会自动回落为本地模拟
-  void requestRender()
+  /** 清理当前用户的编辑器状态：切换账号 / 退出 / 会话失效时调用。 */
+  function resetSession() {
+    resetting = true
+    restoring = false
+    if (commitTimer) {
+      clearTimeout(commitTimer)
+      commitTimer = null
+    }
+    if (renderTimer) {
+      clearTimeout(renderTimer)
+      renderTimer = null
+    }
+    renderToken += 1
+    uploadedFor = ''
+    if (image.value.src.startsWith('blob:')) {
+      URL.revokeObjectURL(image.value.src)
+    }
+    tool.value = 'adjust'
+    Object.assign(ops, createDefaultOps())
+    image.value = {
+      src: '/samples/landscape-01.jpg',
+      name: '海边栈道.jpg',
+      width: 1260,
+      height: 905,
+    }
+    histogram.value = null
+    showOriginal.value = false
+    zoom.value = 1
+    exportOpen.value = false
+    detecting.value = false
+    toasts.value = []
+    snapshots.value = [JSON.stringify(ops)]
+    future.value = []
+    backend.enabled = true
+    backend.status = 'idle'
+    backend.imageId = ''
+    backend.renderUrl = ''
+    backend.width = 0
+    backend.height = 0
+    backend.timeMs = 0
+    backend.fromCache = false
+    backend.applied = []
+    backend.error = ''
+    void nextTick(() => {
+      resetting = false
+    })
+  }
+
+  function startSession() {
+    resetSession()
+    void requestRender()
+  }
 
 
   return {
@@ -568,6 +625,8 @@ export const useEditorStore = defineStore('editor', () => {
     updateCurvePoints,
     detectFace,
     clearFace,
+    resetSession,
+    startSession,
     undo,
     redo,
     restore,

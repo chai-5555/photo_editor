@@ -80,7 +80,10 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') store.exportOpen = false
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
+onMounted(() => {
+  store.startSession()
+  window.addEventListener('keydown', onKeydown)
+})
 onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 </script>
 

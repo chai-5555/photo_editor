@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import { api, setUnauthorizedHandler, type AuthUser } from '@/api/client'
+import { useEditorStore } from '@/stores/editor'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<AuthUser | null>(null)
@@ -10,6 +11,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   setUnauthorizedHandler(() => {
     user.value = null
+    useEditorStore().resetSession()
   })
 
   function messageOf(err: unknown): string {
@@ -56,13 +58,21 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function logout(): Promise<void> {
+  async function logout(): Promise<boolean> {
+    if (submitting.value) return false
+    submitting.value = true
+    error.value = ''
     try {
       await api.logout()
-    } catch {
-      /* 网络失败也清本地登录态 */
+    } catch (err) {
+      error.value = `退出失败：${messageOf(err)}`
+      submitting.value = false
+      return false
     }
     user.value = null
+    useEditorStore().resetSession()
+    submitting.value = false
+    return true
   }
 
   return { user, ready, submitting, error, init, login, register, logout }
