@@ -1,5 +1,6 @@
 """全局配置：路径、容量上限、体检参数。"""
 
+import os
 from pathlib import Path
 
 VERSION = "0.1.0"
@@ -7,6 +8,19 @@ VERSION = "0.1.0"
 BASE_DIR = Path(__file__).resolve().parent.parent
 STORAGE_DIR = BASE_DIR / "storage"
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+
+# 账号数据库（SQLite）与会话
+DATA_DIR = BASE_DIR / "data"
+DB_PATH = Path(os.environ.get("PHOTOLAB_DB_PATH", str(DATA_DIR / "photolab.db")))
+SESSION_COOKIE_NAME = "photolab_session"
+SESSION_DAYS = int(os.environ.get("PHOTOLAB_SESSION_DAYS", "7"))
+COOKIE_SECURE = os.environ.get("PHOTOLAB_COOKIE_SECURE", "0") == "1"
+RATE_LIMIT_DISABLED = os.environ.get("PHOTOLAB_RATE_LIMIT_DISABLED", "0") == "1"
+CORS_ORIGINS = [o.strip() for o in os.environ.get("PHOTOLAB_CORS_ORIGINS", "").split(",") if o.strip()]
+
+# 每用户上传配额（仅统计未过期图片）
+MAX_ACTIVE_UPLOADS_PER_USER = 50
+MAX_ACTIVE_STORAGE_BYTES_PER_USER = 300 * 1024 * 1024
 
 # 上传限制
 MAX_IMAGE_BYTES = 30 * 1024 * 1024

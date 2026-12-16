@@ -14,8 +14,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from .config import VERSION
+from .config import CORS_ORIGINS, VERSION
+from .db import cleanup_expired_sessions, init_db
 from .pipeline.engine import STAGES
+from .routers import auth as auth_router
 from .routers import faces, images, render
 from .storage import cleanup, cleanup_orphans
 
@@ -30,12 +32,14 @@ async def _cleanup_loop(interval: float) -> None:
         await asyncio.sleep(interval)
         try:
             await asyncio.to_thread(cleanup)
+            await asyncio.to_thread(cleanup_expired_sessions)
         except Exception:  # noqa: BLE001 - 清理失败不应中断服务
             logger.exception("periodic image cleanup failed")
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    init_db()
     cleanup_orphans()
     cleanup_task = asyncio.create_task(_cleanup_loop(CLEANUP_INTERVAL_SECONDS))
     # 预加载 Haar 模型：放在主线程，避免首个请求在线程池里初始化
@@ -62,12 +66,13 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+app.include_router(auth_router.router, prefix="/api/v1")
 app.include_router(images.router, prefix="/api/v1")
 app.include_router(render.router, prefix="/api/v1")
 app.include_router(faces.router, prefix="/api/v1")

@@ -1,6 +1,7 @@
 """接口冒烟测试：上传 → 渲染 → 取图 → 导出。"""
 
 import io
+import uuid
 
 import numpy as np
 import pytest
@@ -13,6 +14,9 @@ from app.main import app
 @pytest.fixture(scope="module")
 def client():
     with TestClient(app) as c:
+        name = "api_" + uuid.uuid4().hex[:8]
+        resp = c.post("/api/v1/auth/register", json={"username": name, "password": "password-123"})
+        assert resp.status_code == 201, resp.text
         yield c
 
 
