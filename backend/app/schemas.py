@@ -182,3 +182,18 @@ class RenderResponse(BaseModel):
     renderTimeMs: float
     fromCache: bool
     appliedStages: list[str]
+
+
+class RegisterRequest(BaseModel):
+    username: str
+    password: str
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class UserResponse(BaseModel):
+    id: int
+    username: str
