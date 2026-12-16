@@ -1,6 +1,6 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
-import { api } from '@/api/client'
+import { api, ApiError } from '@/api/client'
 import type {
   CurveChannel,
   CurvePoint,
@@ -386,7 +386,14 @@ export const useEditorStore = defineStore('editor', () => {
       ops.portrait.smooth = Math.max(ops.portrait.smooth, 45)
       ops.portrait.whiten = Math.max(ops.portrait.whiten, 20)
       toast(`检测到 ${result.faces.length} 张人脸 · ${Math.round(result.timeMs)}ms`)
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.status === 401) return
+        if (error.status >= 400 && error.status < 500) {
+          toast(error.message)
+          return
+        }
+      }
       // 后端不可用时退回占位框，保证界面演示不中断
       ops.advanced.faceBox = { x: 0.36, y: 0.1, w: 0.28, h: 0.3 }
       ops.portrait.detected = true
@@ -457,6 +464,16 @@ export const useEditorStore = defineStore('editor', () => {
       histogram.value = { ...result.histogram, peak }
     } catch (error) {
       if (token !== renderToken) return
+      if (error instanceof ApiError) {
+        if (error.status === 401) return
+        if (error.status >= 400 && error.status < 500) {
+          toast(error.message)
+          if (backend.status === 'uploading' || backend.status === 'rendering') {
+            backend.status = backend.renderUrl ? 'ready' : 'idle'
+          }
+          return
+        }
+      }
       backend.status = 'error'
       backend.error = error instanceof Error ? error.message : String(error)
       backend.renderUrl = ''
