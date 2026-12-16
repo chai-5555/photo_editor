@@ -36,6 +36,8 @@ PhotoLab 已公网部署，但后端所有接口无认证、无限流。用户�
 - 主机 nginx 已把 `X-Forwarded-For` 覆盖为 `$remote_addr`；前端容器 nginx 会把自身对端地址追加到 XFF，因此后端拿到的 XFF 第一项是真实客户端 IP。
 - 主机 1.7G 内存 + 2G swap，backend `mem_limit: 1g`。PR #9 已把 `MAX_IMAGE_SIDE` 降到 4096、缓存降到 128M/64M，并补上过期/孤儿文件清理。
 - 已否决 Basic Auth；ACR 在合并到 `main` 后自动重建前后端镜像。
+- 生产部署文件（`/opt/photolab/docker-compose.prod.yml`、`deploy.sh`、主机 nginx 配置、证书）放在主机本地，不进入这个 PUBLIC 仓库；仓库里的 `docker-compose.yml` 只是本地开发栈。账号代码 PR 只改应用代码与测试，生产环境变量、挂载与 nginx 由部署执行方（本次会话）直接维护。
+- 生产 compose 不映射 backend 端口（只在 compose 内网）且安全组未放行 8000；仓库 dev compose 的 `8000:8000` 只用于本机开发。公网请求必然经过主机 nginx，因此「XFF 第一项是可信客户端 IP」的生产假设成立。
 
 ## 4. 方案选择
 
@@ -126,6 +128,7 @@ PRAGMA user_version = 1;
   - `RenderStore.put(data, media_type, owner_id)` / `get(render_id, owner_id)` 同样按用户隔离。
   - 非归属用户访问图片、渲染结果、人脸检测、导出统一得到 404 `IMAGE_NOT_FOUND` / `RENDER_NOT_FOUND`，不暴露「该 id 存在」。
   - 上传尺寸校验已在 PR #9 前移到落盘前；本设计保持。
+- 缓存与退出：`GET /api/v1/renders/{render_id}` 保留 ETag/If-None-Match，但响应头改为 `Cache-Control: private, no-store`；导出响应同样加 `Cache-Control: no-store`。这样退出或会话过期后，浏览器不能凭私有缓存绕过服务端鉴权。
 - 缓存统计只要求登录，不区分用户（不含敏感数据）。
 
 ### 5.5 限流与配额
@@ -181,8 +184,12 @@ PRAGMA user_version = 1;
   - 未登录显示 `<AuthScreen />`；
   - 已登录显示 `<EditorShell />`。
 - 原 `App.vue` 的编辑器内容原样迁到 `src/components/EditorShell.vue`（仅调整相对导入）；这样编辑器 store（及其启动自动上传/渲染）只在登录后创建。
-- `src/components/EditorShell.vue` 内容不变；`src/components/AuthScreen.vue`：居中卡片，登录/注册两个标签页；用户名、密码输入框；提交按钮、加载态、错误提示；复用现有深色主题变量；回车提交。注册成功自动登录进入编辑器。
+- `src/components/AuthScreen.vue`：居中卡片，登录/注册两个标签页；用户名、密码输入框；提交按钮、加载态、错误提示；复用现有深色主题变量；回车提交。注册成功自动登录进入编辑器。
 - `src/components/TopBar.vue`：显示当前用户名和「退出」按钮；退出调用 `/auth/logout` 并清空用户，回到登录页。
+- 错误不再一律伪装成「后端离线」：API 错误对象带 HTTP status 与后端 `code/message`。编辑器 store 在 `ensureImageId` / `requestRender` / 导出 / `detectFace` 中：
+  - 401 → 交给登录门清空用户并回登录页；
+  - 429（限流或配额）、400、413、404 等业务错误 → toast 服务端 message，保持已登录界面，不切到本地模拟；
+  - 只有网络错误 / 5xx 才沿用原有的「后端离线 · 本地模拟」降级路径。
 - 不做页面路由；登录门等价于单页应用的「路由守卫」。
 
 ### 5.8 配置与部署
@@ -199,6 +206,7 @@ PRAGMA user_version = 1;
 
 - 生产 compose 的 backend 挂载 `./data:/app/data`（已存在），不挂 `/app/storage`。
 - 主机 nginx 保持 `/docs`、`/openapi.json` 公网 404；`/api/v1/auth/` 边缘限流保留。
+- 上述生产 compose / nginx / 部署脚本均在主机本地维护，不属于仓库 PR；实施者在本会话内直接修改并验收（backend 环境变量、挂载、`docker compose up -d`、TLS 与限流检查）。
 - 账号数据备份：SQLite 文件在 `/opt/photolab/data/`，可用 `sqlite3 photolab.db ".backup ..."` 或停机拷贝；不在本次代码范围。
 - 合并到 `main` 后 ACR 自动构建；用 `/opt/photolab/deploy.sh` 拉取并滚动重建。重启容器/主机后账号仍可登录（DB 在挂载卷）。
 
@@ -215,6 +223,7 @@ PRAGMA user_version = 1;
   - 未登录访问各受保护接口 401；
   - 用户 B 无法 render/export/faces/取渲染图用户 A 的 imageId/renderId（404）；
   - 上传配额触发 429（测试中调小限额）；限流器单元测试（注入假时钟，覆盖窗口滑动与成功清除失败计数）。
+  - 渲染响应头断言 `Cache-Control: private, no-store`、导出响应头断言 `no-store`，且 ETag 条件请求仍可 304。
 - 测试用 `conftest.py` 在导入 app 前设置临时 DB 路径与 `PHOTOLAB_RATE_LIMIT_DISABLED=1`；限流规则用限流器单元测试覆盖。
 - 回归：PR #9 的 5 个加固测试保持通过。
 
@@ -222,6 +231,7 @@ PRAGMA user_version = 1;
 
 - `corepack pnpm build`（或等价 pnpm 命令）通过。
 - 部署后浏览器验证：未登录显示登录/注册页；注册成功进入编辑器并正常渲染；刷新保持登录；退出回到登录页；清除/过期 Cookie 后自动回登录；`/docs` 公网 404。
+- 部署后浏览器验证（错误处理）：触发配额或非法上传时显示服务端错误 message 而不是「后端离线」；退出后回看已看过的渲染 URL 不能靠浏览器缓存绕过鉴权。
 
 **部署验收**：
 
@@ -239,3 +249,10 @@ PRAGMA user_version = 1;
 - Argon2 单次约 64 MiB 内存；登录已限流，后端 `mem_limit` 1g + swap 兜底。
 - 站点在改动合并部署前仍无鉴权；用户已选择立即开放并接受风险。
 - 留待实现者决定：Argon2 具体参数、错误文案、UI 细节与配色、测试 fixture 组织；不改变本设计的行为约定。
+
+## 6. Builder-check 澄清结果
+
+1. **生产部署文件位置**：在主机本地，不在仓库；本设计 5.8 的部署步骤由本次会话直接执行，不属于 PR。
+2. **backend 公网暴露**：生产不映射 8000、安全组未放行；dev compose 的 8000 仅本机开发。XFF 可信假设成立（主机 nginx 已覆盖 XFF）。
+3. **渲染结果缓存**（实现者决定）：受保护响应改 `private, no-store`，保留 ETag；导出加 `no-store`，退出/过期立即生效。
+4. **前端错误回退**（实现者决定）：业务错误（429/400/413/404 等）显示后端 message，不伪装离线；仅网络错误/5xx 回退本地模拟；401 统一回登录门。
