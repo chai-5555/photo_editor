@@ -1,3 +1,7 @@
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from app import auth, db
@@ -79,3 +83,67 @@ def test_sessions_create_resolve_expire_delete():
     token2, _ = auth.create_session(user["id"])
     auth.delete_session(token2)
     assert auth.get_user_by_session_token(token2) is None
+
+
+class SlowHasher:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.active = 0
+        self.max_active = 0
+
+    def _enter(self):
+        with self.lock:
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+
+    def _exit(self):
+        with self.lock:
+            self.active -= 1
+
+    def hash(self, password):
+        self._enter()
+        try:
+            time.sleep(0.05)
+            return "$argon2$fake"
+        finally:
+            self._exit()
+
+    def verify(self, password_hash, password):
+        self._enter()
+        try:
+            time.sleep(0.05)
+            return True
+        finally:
+            self._exit()
+
+
+def test_password_hash_concurrency_is_bounded(monkeypatch):
+    fake = SlowHasher()
+    monkeypatch.setattr(auth, "_hasher", fake)
+    barrier = threading.Barrier(6)
+
+    def run(i):
+        barrier.wait()
+        return auth.create_user(f"conc_hash_{i}", "password-123")
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        users = list(pool.map(run, range(6)))
+    assert len(users) == 6
+    assert fake.max_active <= 2
+
+
+def test_password_verify_concurrency_is_bounded(monkeypatch):
+    fake = SlowHasher()
+    monkeypatch.setattr(auth, "_hasher", fake)
+    auth.create_user("conc_verify", "password-123")
+    fake.max_active = 0
+    barrier = threading.Barrier(6)
+
+    def run(_):
+        barrier.wait()
+        return auth.authenticate("conc_verify", "password-123")["id"]
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        ids = list(pool.map(run, range(6)))
+    assert len(ids) == 6
+    assert fake.max_active <= 2

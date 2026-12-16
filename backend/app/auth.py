@@ -6,6 +6,7 @@ import hashlib
 import re
 import secrets
 import sqlite3
+import threading
 import time
 
 from argon2 import PasswordHasher
@@ -17,7 +18,8 @@ USERNAME_RE = re.compile(r"^[a-z0-9_]{3,32}$")
 PASSWORD_MIN = 8
 PASSWORD_MAX = 128
 
-_hasher = PasswordHasher()
+_HASH_SEMAPHORE = threading.BoundedSemaphore(2)
+_hasher = PasswordHasher(time_cost=2, memory_cost=65536, parallelism=2)
 _DUMMY_HASH = _hasher.hash("photo-editor-dummy-password")
 
 
@@ -49,7 +51,8 @@ def validate_password(password: str) -> None:
 
 def _verify_password(password_hash: str, password: str) -> bool:
     try:
-        _hasher.verify(password_hash, password)
+        with _HASH_SEMAPHORE:
+            _hasher.verify(password_hash, password)
         return True
     except Exception:  # noqa: BLE001 - 哈希格式异常也按密码错误处理
         return False
@@ -58,7 +61,8 @@ def _verify_password(password_hash: str, password: str) -> bool:
 def create_user(username: str, password: str) -> dict:
     name = validate_username(username)
     validate_password(password)
-    password_hash = _hasher.hash(password)
+    with _HASH_SEMAPHORE:
+        password_hash = _hasher.hash(password)
     now = int(time.time())
     conn = db.connect()
     try:

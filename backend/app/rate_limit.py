@@ -20,6 +20,7 @@ class SlidingWindowLimiter:
         self._clock = clock
         self._lock = threading.Lock()
         self._events: dict[str, deque[float]] = {}
+        self._windows: dict[str, float] = {}
 
     @staticmethod
     def _prune_key(events: deque[float], now: float, window_seconds: float) -> None:
@@ -28,19 +29,37 @@ class SlidingWindowLimiter:
             events.popleft()
 
     def _prune_idle(self, now: float) -> None:
-        stale = [key for key, events in self._events.items() if not events or now - events[-1] > MAX_KEY_IDLE_SECONDS]
+        stale = [
+            key
+            for key, events in self._events.items()
+            if not events or now - events[-1] > self._windows.get(key, MAX_KEY_IDLE_SECONDS)
+        ]
         for key in stale:
             del self._events[key]
+            self._windows.pop(key, None)
+
+    def _ensure_capacity(self, now: float) -> None:
+        """硬上限：先清理过期 key，仍超限则淘汰最久未使用的 key。"""
+        if len(self._events) < MAX_KEYS:
+            return
+        self._prune_idle(now)
+        while len(self._events) >= MAX_KEYS:
+            oldest = min(
+                self._events,
+                key=lambda key: self._events[key][-1] if self._events[key] else float("-inf"),
+            )
+            del self._events[oldest]
+            self._windows.pop(oldest, None)
 
     def allow(self, key: str, limit: int, window_seconds: float) -> bool:
         now = self._clock()
         with self._lock:
             events = self._events.get(key)
             if events is None:
-                if len(self._events) >= MAX_KEYS:
-                    self._prune_idle(now)
+                self._ensure_capacity(now)
                 events = deque()
                 self._events[key] = events
+            self._windows[key] = window_seconds
             self._prune_key(events, now, window_seconds)
             if len(events) >= limit:
                 return False
@@ -53,25 +72,29 @@ class SlidingWindowLimiter:
             events = self._events.get(key)
             if events is None:
                 return True
+            self._windows[key] = window_seconds
             self._prune_key(events, now, window_seconds)
             return len(events) < limit
 
     def record(self, key: str, window_seconds: float) -> None:
         now = self._clock()
         with self._lock:
-            if key not in self._events and len(self._events) >= MAX_KEYS:
-                self._prune_idle(now)
+            if key not in self._events:
+                self._ensure_capacity(now)
             events = self._events.setdefault(key, deque())
+            self._windows[key] = window_seconds
             self._prune_key(events, now, window_seconds)
             events.append(now)
 
     def reset(self, key: str) -> None:
         with self._lock:
             self._events.pop(key, None)
+            self._windows.pop(key, None)
 
     def clear(self) -> None:
         with self._lock:
             self._events.clear()
+            self._windows.clear()
 
 
 limiter = SlidingWindowLimiter()
