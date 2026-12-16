@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import Icon from '@/components/Icon.vue'
+import { useAuthStore } from '@/stores/auth'
 import { useEditorStore } from '@/stores/editor'
 
 const store = useEditorStore()
+const auth = useAuthStore()
 const fileInput = ref<HTMLInputElement>()
 
 const megapixels = computed(() => {
@@ -28,6 +30,10 @@ function compareDown() {
 }
 function compareUp() {
   store.showOriginal = false
+}
+
+function logout() {
+  void auth.logout()
 }
 </script>
 
@@ -81,6 +87,11 @@ function compareUp() {
       <Icon name="eye" :size="15" />
       对比
     </button>
+
+    <span v-if="auth.user" class="user" :title="`当前用户：${auth.user.username}`">
+      {{ auth.user.username }}
+    </span>
+    <button class="btn btn-ghost" title="退出登录" @click="logout">退出</button>
 
     <button class="btn" @click="pickFile">
       <Icon name="upload" :size="15" />
@@ -175,6 +186,27 @@ function compareUp() {
 }
 .compare {
   margin-left: 4px;
+}
+.user {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 150px;
+  padding: 0 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.user::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-2);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.5);
 }
 .mode {
   gap: 6px;
