@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
-from ..config import MAX_IMAGE_BYTES, MAX_IMAGE_SIDE
+from ..config import MAX_IMAGE_BYTES
 from ..storage import ImageError, save_image
 
 router = APIRouter(tags=["images"])
@@ -27,12 +27,6 @@ async def upload_image(file: UploadFile = File(...)):
             status_code=exc.status,
             detail={"code": exc.code, "message": exc.message},
         ) from exc
-
-    if max(record.width, record.height) > MAX_IMAGE_SIDE:
-        raise HTTPException(
-            status_code=413,
-            detail={"code": "IMAGE_TOO_LARGE", "message": f"尺寸超过 {MAX_IMAGE_SIDE} px"},
-        )
 
     from datetime import datetime, timedelta, timezone
 

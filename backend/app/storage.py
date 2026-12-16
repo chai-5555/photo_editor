@@ -1,6 +1,7 @@
 """临时文件存储：上传的图片与渲染结果都放在这里，进程退出即失效。"""
 
 import io
+import shutil
 import threading
 import time
 import uuid
@@ -10,7 +11,14 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from .config import ALLOWED_FORMATS, IMAGE_TTL_SECONDS, STORAGE_DIR
+from .config import (
+    ALLOWED_FORMATS,
+    IMAGE_TTL_SECONDS,
+    MAX_IMAGE_SIDE,
+    RENDER_CACHE_BYTES,
+    RENDER_CACHE_ENTRIES,
+    STORAGE_DIR,
+)
 
 _LOCK = threading.Lock()
 
@@ -57,6 +65,8 @@ def save_image(data: bytes, filename: str = "upload") -> ImageRecord:
     # EXIF 方向归一 + 统一转 RGB
     pil = ImageOps.exif_transpose(pil).convert("RGB")
     width, height = pil.size
+    if max(width, height) > MAX_IMAGE_SIDE:
+        raise ImageError("IMAGE_TOO_LARGE", f"尺寸超过 {MAX_IMAGE_SIDE} px", 413)
 
     image_id = "img_" + uuid.uuid4().hex[:12]
     directory = STORAGE_DIR / image_id
@@ -94,21 +104,37 @@ def get_image(image_id: str) -> ImageRecord | None:
 
 
 def cleanup() -> int:
-    """清理过期图片，返回删除数量。"""
+    """清理过期图片的内存记录与磁盘目录，返回删除数量。"""
     now = time.time()
-    removed = 0
+    expired: list[ImageRecord] = []
     with _LOCK:
         for image_id, record in list(_IMAGES.items()):
             if now - record.created > IMAGE_TTL_SECONDS:
                 _IMAGES.pop(image_id, None)
-                removed += 1
+                expired.append(record)
+    for record in expired:
+        shutil.rmtree(record.dir, ignore_errors=True)
+    return len(expired)
+
+
+def cleanup_orphans() -> int:
+    """清理磁盘上没有内存记录的目录（仅适合在服务启动、无并发上传时调用）。"""
+    with _LOCK:
+        known = set(_IMAGES)
+    removed = 0
+    if not STORAGE_DIR.exists():
+        return 0
+    for child in STORAGE_DIR.iterdir():
+        if child.is_dir() and child.name not in known:
+            shutil.rmtree(child, ignore_errors=True)
+            removed += 1
     return removed
 
 
 class RenderStore:
     """渲染结果（编码后的字节）缓存，供 GET /renders/{id} 取图。"""
 
-    def __init__(self, max_entries: int = 64, max_bytes: int = 160 * 1024 * 1024):
+    def __init__(self, max_entries: int = RENDER_CACHE_ENTRIES, max_bytes: int = RENDER_CACHE_BYTES):
         self.max_entries = max_entries
         self.max_bytes = max_bytes
         self._data: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
