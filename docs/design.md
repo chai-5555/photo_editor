@@ -100,7 +100,7 @@
 | 导出耗时（4000 px） | ≤ 3 s | 全分辨率 |
 | 单次会话内存占用 | ≤ 1.5 GB | 缓存上限 |
 | 支持格式 | JPEG / PNG / WebP | EXIF 方向自动校正 |
-| 最大输入 | 8000 × 8000 | 超出返回 413 |
+| 最大输入 | 4096 × 4096 | 超出返回 413 |
 
 ### 1.5 非目标（明确不做）
 
@@ -309,7 +309,7 @@ def render(img: np.ndarray, ops: Ops, max_size: int | None) -> np.ndarray:
 | --- | --- | --- |
 | 400 | `INVALID_OPS` | 参数越界 / 结构不合法 |
 | 404 | `IMAGE_NOT_FOUND` | imageId 过期或不存在 |
-| 413 | `IMAGE_TOO_LARGE` | 超过 8000×8000 或 30 MB |
+| 413 | `IMAGE_TOO_LARGE` | 超过 4096×4096 或 30 MB |
 | 415 | `UNSUPPORTED_FORMAT` | 非 JPEG/PNG/WebP |
 | 422 | `DECODE_FAILED` | 文件损坏 |
 | 500 | `RENDER_FAILED` | 管线异常（带 traceId） |

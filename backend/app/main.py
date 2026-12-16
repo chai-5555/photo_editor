@@ -5,6 +5,9 @@
     uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 """
 
+import asyncio
+import contextlib
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
@@ -14,9 +17,27 @@ from fastapi.responses import JSONResponse
 from .config import VERSION
 from .pipeline.engine import STAGES
 from .routers import faces, images, render
+from .storage import cleanup, cleanup_orphans
+
+logger = logging.getLogger(__name__)
+
+CLEANUP_INTERVAL_SECONDS = 10 * 60
+
+
+async def _cleanup_loop(interval: float) -> None:
+    """定时清理过期上传图片；单 worker 进程内的轻量方案。"""
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await asyncio.to_thread(cleanup)
+        except Exception:  # noqa: BLE001 - 清理失败不应中断服务
+            logger.exception("periodic image cleanup failed")
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    cleanup_orphans()
+    cleanup_task = asyncio.create_task(_cleanup_loop(CLEANUP_INTERVAL_SECONDS))
     # 预加载 Haar 模型：放在主线程，避免首个请求在线程池里初始化
     try:
         from .algorithms.face import warmup
@@ -24,7 +45,12 @@ async def lifespan(_: FastAPI):
         warmup()
     except Exception:  # noqa: BLE001 - 模型缺失不应阻止服务启动
         pass
-    yield
+    try:
+        yield
+    finally:
+        cleanup_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await cleanup_task
 
 
 app = FastAPI(
