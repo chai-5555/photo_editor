@@ -2,6 +2,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { api, ApiError } from '@/api/client'
 import type {
+  CropRect,
   CurveChannel,
   CurvePoint,
   EditorOps,
@@ -10,6 +11,7 @@ import type {
   SampleImage,
   ToolId,
 } from '@/types'
+import { composeCropRect, ratioValue } from '@/utils/crop'
 import { buildLut, lutToCssGradient, lutToTableValues } from '@/utils/curve'
 import { histogramFrom, samplePixels } from '@/utils/histogram'
 import { filterPresets, hslRanges, watermarkPositions } from '@/data/presets'
@@ -43,7 +45,7 @@ function createDefaultOps(): EditorOps {
     color: { temperature: 0, tint: 0, filterId: 'none', filterStrength: 70 },
     equalize: { enabled: false, strength: 45, clahe: false, clipLimit: 2 },
     detail: { sharpen: 0, denoise: 0, clarity: 0 },
-    crop: { ratio: 'free', rotate: 0, flipH: false, flipV: false },
+    crop: { ratio: 'free', rotate: 0, flipH: false, flipV: false, rect: null },
     hsl: { range: 'orange', hue: zero(), saturation: zero(), luminance: zero() },
     portrait: { detected: false, smooth: 0, whiten: 0, slim: 0, showBox: true },
     text: { enabled: false, content: 'PhotoLab', size: 48, color: '#ffffff', opacity: 90, position: 'br' },
@@ -59,19 +61,9 @@ function createDefaultOps(): EditorOps {
   }
 }
 
-const ratioValue = (ratio: string): number | null => {
-  const map: Record<string, number> = {
-    '1:1': 1,
-    '4:3': 4 / 3,
-    '3:4': 3 / 4,
-    '16:9': 16 / 9,
-    '9:16': 9 / 16,
-  }
-  return map[ratio] ?? null
-}
-
 export const useEditorStore = defineStore('editor', () => {
   const tool = ref<ToolId>('adjust')
+  const cropDraft = ref<CropRect | null>(null)
   const ops = reactive<EditorOps>(createDefaultOps())
   const image = ref<ImageMeta>({ src: '/samples/landscape-01.jpg', name: '海边栈道.jpg', width: 1260, height: 905 })
   const histogram = ref<Histogram | null>(null)
@@ -333,6 +325,7 @@ export const useEditorStore = defineStore('editor', () => {
 
   /* ---------------- 操作 ---------------- */
   function setTool(id: ToolId) {
+    if (id !== 'crop') clearCropDraft()
     tool.value = id
   }
 
@@ -354,12 +347,14 @@ export const useEditorStore = defineStore('editor', () => {
   }
 
   function resetAll() {
+    clearCropDraft()
     Object.assign(ops, createDefaultOps())
     toast('已恢复全部参数')
   }
 
   function resetTool(id: ToolId) {
     const fresh = createDefaultOps()
+    clearCropDraft()
     Object.assign(ops[id] as object, fresh[id] as object)
     toast('已重置当前面板')
   }
@@ -523,6 +518,7 @@ export const useEditorStore = defineStore('editor', () => {
     () => image.value.src,
     () => {
       if (resetting) return
+      cropDraft.value = null
       backend.imageId = ''
       backend.renderUrl = ''
       backend.status = 'idle'
@@ -531,10 +527,16 @@ export const useEditorStore = defineStore('editor', () => {
     },
   )
 
+  watch(
+    () => JSON.stringify(ops.crop),
+    () => clearCropDraft(),
+  )
+
   /** 清理当前用户的编辑器状态：切换账号 / 退出 / 会话失效时调用。 */
   function resetSession() {
     resetting = true
     restoring = false
+    cropDraft.value = null
     if (commitTimer) {
       clearTimeout(commitTimer)
       commitTimer = null
@@ -584,9 +586,28 @@ export const useEditorStore = defineStore('editor', () => {
     void requestRender()
   }
 
+  function setCropDraft(rect: CropRect | null) {
+    cropDraft.value = rect
+  }
+
+  function clearCropDraft() {
+    cropDraft.value = null
+  }
+
+  function applyCropDraft() {
+    if (!cropDraft.value) return
+    const turned = ops.crop.rotate % 180 !== 0
+    const width = turned ? image.value.height : image.value.width
+    const height = turned ? image.value.width : image.value.height
+    ops.crop.rect = composeCropRect(ops.crop.rect, ops.crop.ratio, width, height, cropDraft.value)
+    ops.crop.ratio = 'free'
+    cropDraft.value = null
+  }
+
 
   return {
     tool,
+    cropDraft,
     ops,
     image,
     histogram,
@@ -620,6 +641,9 @@ export const useEditorStore = defineStore('editor', () => {
     faceLayerStyle,
     faceBoxStyle,
     setTool,
+    setCropDraft,
+    clearCropDraft,
+    applyCropDraft,
     setImage,
     loadImage,
     resetAll,

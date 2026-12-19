@@ -47,11 +47,21 @@ export interface DetailOps {
   clarity: number
 }
 
+export type NormalizedCropRect = [number, number, number, number]
+
+export interface CropRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
 export interface CropOps {
   ratio: string
   rotate: number
   flipH: boolean
   flipV: boolean
+  rect: NormalizedCropRect | null
 }
 
 export interface HslOps {

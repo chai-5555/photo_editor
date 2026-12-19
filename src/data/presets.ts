@@ -128,7 +128,7 @@ export const watermarkPositions = [
 ]
 
 export const cropRatios = [
-  { id: 'free', label: '自由' },
+  { id: 'free', label: '原比例' },
   { id: '1:1', label: '1:1' },
   { id: '4:3', label: '4:3' },
   { id: '3:4', label: '3:4' },
