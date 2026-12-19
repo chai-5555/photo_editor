@@ -17,6 +17,7 @@ export interface CurvePoint {
 }
 
 export interface BasicOps {
+  light: number
   exposure: number
   brightness: number
   contrast: number

@@ -31,6 +31,7 @@ function createDefaultOps(): EditorOps {
   const zero = () => Object.fromEntries(hslRanges.map((r) => [r.id, 0]))
   return {
     basic: {
+      light: 0,
       exposure: 0,
       brightness: 0,
       contrast: 0,
@@ -166,7 +167,9 @@ export const useEditorStore = defineStore('editor', () => {
 
   /* ---------------- 色调曲线 → LUT ---------------- */
   const activeCurve = computed(() => ops.curve.points[ops.curve.channel])
-  const lut = computed(() => buildLut(ops.curve.points.rgb, ops.basic.shadows, ops.basic.highlights))
+  const lut = computed(() =>
+    buildLut(ops.curve.points.rgb, ops.basic.shadows, ops.basic.highlights, ops.basic.light),
+  )
   const lutTable = computed(() => lutToTableValues(lut.value, 32))
   const lutGradient = computed(() => lutToCssGradient(lut.value))
 

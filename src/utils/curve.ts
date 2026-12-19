@@ -77,12 +77,18 @@ export function buildLut(
   points: CurvePoint[],
   shadows = 0,
   highlights = 0,
+  light = 0,
 ): Uint8ClampedArray {
   const f = buildInterpolator(points)
   const lut = new Uint8ClampedArray(256)
+  const l = Math.max(-100, Math.min(100, light))
+  const gamma = Math.pow(2, (l / 100) * 0.7)
   for (let i = 0; i < 256; i++) {
     const t = i / 255
     let v = f(t)
+    if (light) {
+      v = Math.pow(Math.min(1, Math.max(0, v)), 1 / gamma)
+    }
     v += (shadows / 100) * 0.22 * Math.pow(1 - t, 2)
     v += (highlights / 100) * 0.22 * Math.pow(t, 2)
     lut[i] = Math.round(Math.min(1, Math.max(0, v)) * 255)
