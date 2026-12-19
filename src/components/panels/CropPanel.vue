@@ -29,6 +29,27 @@ function rotate(deg: number) {
     </div>
 
     <div class="group">
+      <span class="section-label">自由裁剪</span>
+      <p class="hint">
+        在画面上按住拖拽框选要保留的区域；可拖动手柄或框内移动调整。
+      </p>
+      <p v-if="!store.backendActive" class="hint warn">
+        后端未连接时裁剪效果需等后端恢复后显示。
+      </p>
+      <template v-if="store.cropDraft">
+        <div class="crop-status">
+          选区：宽 {{ Math.round(store.cropDraft.w * 100) }}% × 高
+          {{ Math.round(store.cropDraft.h * 100) }}%
+        </div>
+        <div class="row">
+          <button class="btn grow" @click="store.clearCropDraft()">取消</button>
+          <button class="btn btn-primary grow" @click="store.applyCropDraft()">应用裁剪</button>
+        </div>
+      </template>
+      <p v-else class="hint muted">尚未框选区域。</p>
+    </div>
+
+    <div class="group">
       <span class="section-label">旋转</span>
       <div class="row">
         <button class="btn grow" @click="rotate(-90)">
@@ -53,7 +74,8 @@ function rotate(deg: number) {
     </div>
 
     <p class="hint">
-      旋转走仿射变换 + 反向映射 + 双线性插值；裁剪框坐标以归一化比例保存，导出时按原图分辨率还原。
+      比例裁剪会居中裁到所选比例；自由裁剪在预览画面上框选，应用后可继续在当前结果上裁剪；
+      右上角「重置当前面板」可还原全部裁剪/旋转参数。旋转走仿射变换 + 反向映射 + 双线性插值。
     </p>
   </div>
 </template>
@@ -90,6 +112,17 @@ function rotate(deg: number) {
   justify-content: space-between;
   font-size: 11.5px;
   color: var(--muted);
+}
+.crop-status {
+  font-size: 11.5px;
+  color: var(--text-2);
+  font-family: var(--mono);
+}
+.warn {
+  color: #e8b35c;
+}
+.muted {
+  color: var(--muted-2);
 }
 .mono {
   font-family: var(--mono);

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import CropOverlay from '@/components/CropOverlay.vue'
 import { useEditorStore } from '@/stores/editor'
 
 const store = useEditorStore()
@@ -123,7 +124,7 @@ const faceBox = computed(() => store.ops.advanced.faceBox)
             <span class="face-tag">face 0.97</span>
           </div>
 
-          <div v-if="store.tool === 'crop'" class="crop-grid" />
+          <CropOverlay v-if="store.tool === 'crop'" />
         </div>
       </div>
 
@@ -239,31 +240,6 @@ const faceBox = computed(() => store.ops.advanced.faceBox)
   font-weight: 700;
   font-family: var(--mono);
   white-space: nowrap;
-}
-.crop-grid {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image: linear-gradient(
-      to right,
-      transparent calc(33.33% - 0.5px),
-      rgba(255, 255, 255, 0.35) 33.33%,
-      transparent calc(33.33% + 0.5px),
-      transparent calc(66.66% - 0.5px),
-      rgba(255, 255, 255, 0.35) 66.66%,
-      transparent calc(66.66% + 0.5px)
-    ),
-    linear-gradient(
-      to bottom,
-      transparent calc(33.33% - 0.5px),
-      rgba(255, 255, 255, 0.35) 33.33%,
-      transparent calc(33.33% + 0.5px),
-      transparent calc(66.66% - 0.5px),
-      rgba(255, 255, 255, 0.35) 66.66%,
-      transparent calc(66.66% + 0.5px)
-    );
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
-  border-radius: 12px;
 }
 .badge-original {
   position: absolute;
