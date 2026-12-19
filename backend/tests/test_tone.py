@@ -56,7 +56,7 @@ def test_saturation_minus_100_makes_gray():
 
 def test_output_in_range():
     img = np.random.default_rng(0).random((32, 32, 3)).astype(np.float32)
-    out = tone.apply(img, make_ops(exposure=80, brightness=70, contrast=60, saturation=90))
+    out = tone.apply(img, make_ops(exposure=80, brightness=70, contrast=60, saturation=90, light=50))
     assert out.min() >= 0.0 and out.max() <= 1.0
     assert out.dtype == np.float32
 
@@ -73,3 +73,33 @@ def test_shadows_lift_only_dark_area():
     out = tone.apply(img, make_ops(shadows=80))
     assert out[0, 30, 0] > img[0, 30, 0]
     assert abs(float(out[0, 240, 0]) - float(img[0, 240, 0])) < 0.02
+
+
+def test_light_positive_brightens_midtones_and_preserves_endpoints():
+    img = np.array([[[0.0] * 3, [0.25] * 3, [0.5] * 3, [1.0] * 3]], dtype=np.float32)
+    gamma = 2 ** (100 / 100 * 0.7)
+    out = tone.apply(img, make_ops(light=100))
+    assert np.allclose(out[0, 0], 0.0, atol=1e-6)
+    assert np.allclose(out[0, 3], 1.0, atol=1e-6)
+    assert np.allclose(out[0, 1], 0.25 ** (1 / gamma), atol=1e-5)
+    assert np.allclose(out[0, 2], 0.5 ** (1 / gamma), atol=1e-5)
+    assert np.allclose(tone.apply(img, make_ops(light=0)), img, atol=1e-6)
+
+
+def test_light_negative_darkens_midtones():
+    img = np.full((4, 4, 3), 0.5, dtype=np.float32)
+    gamma = 2 ** (-100 / 100 * 0.7)
+    out = tone.apply(img, make_ops(light=-100))
+    assert np.allclose(out, 0.5 ** (1 / gamma), atol=1e-5)
+    assert float(out.mean()) < 0.5
+
+
+def test_light_clamps_to_range():
+    img = gradient()
+    assert np.allclose(tone.apply(img, make_ops(light=1000)), tone.apply(img, make_ops(light=100)))
+    assert np.allclose(tone.apply(img, make_ops(light=-1000)), tone.apply(img, make_ops(light=-100)))
+
+
+def test_light_activates_tone_stage():
+    assert tone.active(make_ops(light=1))
+    assert not tone.active(make_ops())

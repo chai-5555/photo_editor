@@ -27,6 +27,7 @@ class CropOps(BaseModel):
 class BasicOps(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
+    light: int = 0
     exposure: int = 0
     brightness: int = 0
     contrast: int = 0

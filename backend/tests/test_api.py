@@ -218,3 +218,13 @@ def test_dehaze_stage_runs_through_api(client, image_bytes):
     )
     assert resp.status_code == 200
     assert resp.json()["appliedStages"] == ["dehaze"]
+
+
+def test_light_runs_through_api(client, image_bytes):
+    meta = upload(client, image_bytes)
+    resp = client.post(
+        "/api/v1/render",
+        json={"imageId": meta["imageId"], "ops": {"basic": {"light": 80}}, "maxSize": 256},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["appliedStages"] == ["tone"]

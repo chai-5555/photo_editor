@@ -14,6 +14,7 @@ def active(ops: Ops) -> bool:
     b = ops.basic
     return any(
         (
+            b.light,
             b.exposure,
             b.brightness,
             b.contrast,
@@ -38,6 +39,12 @@ def apply(img: np.ndarray, ops: Ops) -> np.ndarray:
 
     out = img * np.float32(gain)
     out = (out - 0.5) * np.float32(contrast) + 0.5
+
+    # 光感：γ 校正只抬/压中间调，0/1 端点保持不变
+    if b.light:
+        light = max(-100, min(100, int(b.light)))
+        gamma = 2.0 ** (light / 100.0 * 0.7)
+        out = np.power(np.clip(out, 0.0, 1.0), np.float32(1.0 / gamma))
 
     # 高光 / 阴影：按亮度加权，避免整体漂移
     if b.highlights or b.shadows:
