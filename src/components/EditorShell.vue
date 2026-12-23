@@ -114,6 +114,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
     <svg class="svg-defs" width="0" height="0" aria-hidden="true">
       <defs>
+        <filter id="linearToneFilter" color-interpolation-filters="sRGB">
+          <feComponentTransfer>
+            <feFuncR type="linear" v-bind="store.previewTone" />
+            <feFuncG type="linear" v-bind="store.previewTone" />
+            <feFuncB type="linear" v-bind="store.previewTone" />
+          </feComponentTransfer>
+        </filter>
         <filter id="toneFilter" color-interpolation-filters="sRGB">
           <feComponentTransfer>
             <feFuncR type="table" :tableValues="store.lutTable" />
