@@ -63,6 +63,26 @@ def test_contrast_spreads_extremes():
     assert out[0, 1, 0] > 0.75
 
 
+@pytest.mark.parametrize("light", [-100, -50, 50, 100])
+def test_light_gamma_preserves_black_and_white(light):
+    img = gradient()
+    ops = make_ops(light=light)
+    assert tone.active(ops)
+    out = tone.apply(img, ops)
+    gamma = 2 ** (0.6 * light / 100)
+    assert np.allclose(out, img ** (1 / gamma), atol=1e-6)
+    assert np.array_equal(out[:, [0, -1]], img[:, [0, -1]])
+
+
+def test_light_clips_after_linear_tone_adjustments():
+    img = np.array([[[0.0, 0.25, 1.0]]], dtype=np.float32)
+    ops = make_ops(exposure=100, brightness=-10, contrast=100, light=100)
+    # 先乘 2、减 0.05，再调对比度，得到 [-0.325, 0.425, 2.675]。
+    with np.errstate(invalid="raise"):
+        out = tone.apply(img, ops)
+    assert np.allclose(out[0, 0], [0.0, 0.425 ** (2 ** -0.6), 1.0], atol=1e-6)
+
+
 def test_saturation_minus_100_makes_gray():
     img = np.array([[[0.9, 0.2, 0.1]]], dtype=np.float32)
     out = tone.apply(img, make_ops(saturation=-100))

@@ -86,6 +86,24 @@ def test_render_and_fetch(client, image_bytes):
     assert again.status_code == 304
 
 
+def test_light_preview_histogram_matches_png_export(client, image_bytes):
+    meta = upload(client, image_bytes)
+    payload = {"imageId": meta["imageId"], "ops": {"basic": {"light": 100}}}
+    preview = client.post("/api/v1/render", json=payload)
+    assert preview.status_code == 200
+    assert preview.json()["appliedStages"] == ["tone"]
+
+    export = client.post("/api/v1/export", json={**payload, "options": {"format": "png"}})
+    assert export.status_code == 200
+    pixels = np.asarray(Image.open(io.BytesIO(export.content)))
+    original = np.asarray(Image.open(io.BytesIO(image_bytes)))
+    expected = np.floor(255 * (original / 255) ** (2 ** -0.6) + 0.5)
+    assert np.array_equal(pixels, expected)
+    for index, channel in enumerate("rgb"):
+        counts = np.bincount(pixels[..., index].ravel(), minlength=256)
+        assert preview.json()["histogram"][channel] == counts.tolist()
+
+
 def test_render_cache_flag(client, image_bytes):
     meta = upload(client, image_bytes)
     payload = {

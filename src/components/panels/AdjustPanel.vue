@@ -28,6 +28,7 @@ const store = useEditorStore()
       <span class="section-label">光影</span>
       <SliderRow v-model="store.ops.basic.exposure" label="曝光" />
       <SliderRow v-model="store.ops.basic.brightness" label="亮度" />
+      <SliderRow v-model="store.ops.basic.light" label="光感" hint="Gamma 校正，左暗右亮，双击归零" />
       <SliderRow v-model="store.ops.basic.contrast" label="对比度" />
       <SliderRow v-model="store.ops.basic.highlights" label="高光" />
       <SliderRow v-model="store.ops.basic.shadows" label="阴影" />

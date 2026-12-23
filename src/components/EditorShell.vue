@@ -120,6 +120,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
             <feFuncG type="linear" v-bind="store.previewTone" />
             <feFuncB type="linear" v-bind="store.previewTone" />
           </feComponentTransfer>
+          <feComponentTransfer v-if="store.ops.basic.light !== 0">
+            <feFuncR type="gamma" :exponent="store.lightExponent" />
+            <feFuncG type="gamma" :exponent="store.lightExponent" />
+            <feFuncB type="gamma" :exponent="store.lightExponent" />
+          </feComponentTransfer>
         </filter>
         <filter id="toneFilter" color-interpolation-filters="sRGB">
           <feComponentTransfer>
