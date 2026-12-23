@@ -29,6 +29,7 @@ class BasicOps(BaseModel):
 
     exposure: int = 0
     brightness: int = 0
+    light: int = Field(default=0, ge=-100, le=100)
     contrast: int = 0
     highlights: int = 0
     shadows: int = 0

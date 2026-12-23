@@ -1,4 +1,4 @@
-"""点运算：曝光、亮度、对比度、高光/阴影、饱和度。
+"""点运算：曝光、亮度、对比度、光感、高光/阴影、饱和度。
 
 全部为逐像素变换，复杂度 O(N)，用 numpy 向量化实现。
 """
@@ -16,6 +16,7 @@ def active(ops: Ops) -> bool:
         (
             b.exposure,
             b.brightness,
+            b.light,
             b.contrast,
             b.highlights,
             b.shadows,
@@ -40,6 +41,12 @@ def apply(img: np.ndarray, ops: Ops) -> np.ndarray:
     out = img * np.float32(exposure_gain)
     out += np.float32(brightness_offset)
     out = (out - 0.5) * np.float32(contrast) + 0.5
+
+    # 光感：按通道做 Gamma 校正。先限制到 [0, 1]，避免负数的分数次幂。
+    if b.light:
+        gamma = 2.0 ** (0.6 * b.light / 100.0)
+        np.clip(out, 0.0, 1.0, out=out)
+        np.power(out, np.float32(1.0 / gamma), out=out)
 
     # 高光 / 阴影：按亮度加权，避免整体漂移
     if b.highlights or b.shadows:

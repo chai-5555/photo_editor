@@ -33,6 +33,7 @@ function createDefaultOps(): EditorOps {
     basic: {
       exposure: 0,
       brightness: 0,
+      light: 0,
       contrast: 0,
       highlights: 0,
       shadows: 0,
@@ -190,6 +191,7 @@ export const useEditorStore = defineStore('editor', () => {
   }
 
   const previewTone = computed(() => linearTone(ops.detail.clarity))
+  const lightExponent = computed(() => 2 ** (-0.6 * ops.basic.light / 100))
   const previewFilter = computed(() => {
     const b = ops.basic
     const saturate = Math.max(0, 1 + b.saturation / 100 + (b.vibrance / 100) * 0.25)
@@ -321,11 +323,12 @@ export const useEditorStore = defineStore('editor', () => {
   /* ---------------- 直方图 ---------------- */
   const toneFn = computed(() => {
     const { slope, intercept } = linearTone()
+    const exponent = lightExponent.value
     const table = lut.value
     return (v: number) => {
       let t = (v / 255) * slope + intercept
       t = t < 0 ? 0 : t > 1 ? 1 : t
-      return table[Math.round(t * 255)]
+      return table[Math.round(t ** exponent * 255)]
     }
   })
 
@@ -364,7 +367,12 @@ export const useEditorStore = defineStore('editor', () => {
 
   function resetTool(id: ToolId) {
     const fresh = createDefaultOps()
-    Object.assign(ops[id] as object, fresh[id] as object)
+    if (id === 'adjust') {
+      Object.assign(ops.basic, fresh.basic)
+      Object.assign(ops.equalize, fresh.equalize)
+    } else {
+      Object.assign(ops[id], fresh[id])
+    }
     toast('已重置当前面板')
   }
 
@@ -613,6 +621,7 @@ export const useEditorStore = defineStore('editor', () => {
     lutTable,
     lutGradient,
     previewTone,
+    lightExponent,
     previewFilter,
     sharpenSigma,
     sharpenAmount,

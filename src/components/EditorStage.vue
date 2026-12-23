@@ -62,7 +62,7 @@ function onImageLoad() {
 
 let histogramTimer: ReturnType<typeof setTimeout> | null = null
 watch(
-  [() => store.previewFilter, () => store.previewTone],
+  [() => store.previewFilter, () => store.previewTone, () => store.lightExponent],
   () => {
     if (histogramTimer) clearTimeout(histogramTimer)
     histogramTimer = setTimeout(() => {
