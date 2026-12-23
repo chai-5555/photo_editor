@@ -177,14 +177,24 @@ export const useEditorStore = defineStore('editor', () => {
   })
 
   /* ---------------- 预览滤镜链 ---------------- */
+  // 将先乘曝光、再加亮度、最后调对比度合并为一次线性变换，避免中途截断。
+  function linearTone(clarity = 0) {
+    const b = ops.basic
+    const exposureGain = 2 ** (b.exposure / 100)
+    const brightnessOffset = (b.brightness / 100) * 0.5
+    const contrast = 1 + (b.contrast / 100) * 0.5 + (clarity / 100) * 0.18
+    return {
+      slope: exposureGain * contrast,
+      intercept: (brightnessOffset - 0.5) * contrast + 0.5,
+    }
+  }
+
+  const previewTone = computed(() => linearTone(ops.detail.clarity))
   const previewFilter = computed(() => {
     const b = ops.basic
-    const gain = (1 + (b.brightness / 100) * 0.6) * Math.pow(2, b.exposure / 100)
-    const contrast = 1 + (b.contrast / 100) * 0.5 + (ops.detail.clarity / 100) * 0.18
     const saturate = Math.max(0, 1 + b.saturation / 100 + (b.vibrance / 100) * 0.25)
     const list = [
-      `brightness(${gain.toFixed(4)})`,
-      `contrast(${contrast.toFixed(4)})`,
+      'url(#linearToneFilter)',
       `saturate(${saturate.toFixed(4)})`,
     ]
     if (presetCss.value) list.push(presetCss.value)
@@ -310,13 +320,10 @@ export const useEditorStore = defineStore('editor', () => {
 
   /* ---------------- 直方图 ---------------- */
   const toneFn = computed(() => {
-    const b = ops.basic
-    const gain = (1 + (b.brightness / 100) * 0.6) * Math.pow(2, b.exposure / 100)
-    const contrast = 1 + (b.contrast / 100) * 0.5
+    const { slope, intercept } = linearTone()
     const table = lut.value
     return (v: number) => {
-      let t = (v / 255) * gain
-      t = (t - 0.5) * contrast + 0.5
+      let t = (v / 255) * slope + intercept
       t = t < 0 ? 0 : t > 1 ? 1 : t
       return table[Math.round(t * 255)]
     }
@@ -605,6 +612,7 @@ export const useEditorStore = defineStore('editor', () => {
     lut,
     lutTable,
     lutGradient,
+    previewTone,
     previewFilter,
     sharpenSigma,
     sharpenAmount,

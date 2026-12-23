@@ -28,10 +28,26 @@ def test_exposure_doubles_at_plus_100():
     assert np.allclose(out, 0.5, atol=1e-6)
 
 
-def test_brightness_gain():
-    img = np.full((4, 4, 3), 0.2, dtype=np.float32)
-    out = tone.apply(img, make_ops(brightness=100))
-    assert np.allclose(out, 0.32, atol=1e-6)  # 0.2 * 1.6
+@pytest.mark.parametrize(
+    "brightness,expected",
+    [
+        (-100, [0.0, 0.0, 0.5]),
+        (-50, [0.0, 0.25, 0.75]),
+        (50, [0.25, 0.75, 1.0]),
+        (100, [0.5, 1.0, 1.0]),
+    ],
+)
+def test_brightness_adds_offset_and_clips(brightness, expected):
+    img = np.array([[[0.0, 0.5, 1.0]]], dtype=np.float32)
+    out = tone.apply(img, make_ops(brightness=brightness))
+    assert np.allclose(out[0, 0], expected, atol=1e-6)
+
+
+def test_brightness_is_added_after_exposure_before_contrast():
+    img = np.array([[[0.1, 0.2, 0.3]]], dtype=np.float32)
+    out = tone.apply(img, make_ops(exposure=100, brightness=20, contrast=100))
+    # ×2 → +0.1 → 以 0.5 为中心把差值放大 1.5 倍
+    assert np.allclose(out[0, 0], [0.2, 0.5, 0.8], atol=1e-6)
 
 
 def test_contrast_keeps_midpoint():

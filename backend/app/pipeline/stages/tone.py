@@ -33,10 +33,12 @@ def apply(img: np.ndarray, ops: Ops) -> np.ndarray:
     b = ops.basic
 
     # 曝光：线性倍增 2^EV；亮度：加常数；对比度：以 0.5 为中心拉伸
-    gain = (1.0 + b.brightness / 100.0 * 0.6) * (2.0 ** (b.exposure / 100.0))
+    exposure_gain = 2.0 ** (b.exposure / 100.0)
+    brightness_offset = b.brightness / 100.0 * 0.5
     contrast = 1.0 + b.contrast / 100.0 * 0.5
 
-    out = img * np.float32(gain)
+    out = img * np.float32(exposure_gain)
+    out += np.float32(brightness_offset)
     out = (out - 0.5) * np.float32(contrast) + 0.5
 
     # 高光 / 阴影：按亮度加权，避免整体漂移
