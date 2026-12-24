@@ -47,11 +47,20 @@ export interface DetailOps {
   clarity: number
 }
 
+/** 归一化矩形，依次为左、上、宽、高。 */
+export type CropRect = [number, number, number, number]
+
 export interface CropOps {
+  rect: CropRect | null
   ratio: string
   rotate: number
   flipH: boolean
   flipV: boolean
+}
+
+/** baseRect 相对旋转、镜像后的整图，草稿 rect 相对 baseRect。 */
+export interface CropDraft extends CropOps {
+  baseRect: CropRect | null
 }
 
 export interface HslOps {

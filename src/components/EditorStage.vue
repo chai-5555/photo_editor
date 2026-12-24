@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import CropOverlay from '@/components/CropOverlay.vue'
+import { fullRect } from '@/utils/crop'
 import { useEditorStore } from '@/stores/editor'
 
 const store = useEditorStore()
@@ -20,7 +22,7 @@ onMounted(() => {
 
 onUnmounted(() => observer?.disconnect())
 
-const frameStyle = computed(() => {
+const frameSize = computed(() => {
   const ar = store.frameAspect || 1.5
   const maxW = Math.max(160, size.w - 64)
   const maxH = Math.max(120, size.h - 56)
@@ -30,10 +32,26 @@ const frameStyle = computed(() => {
     h = maxH
     w = h * ar
   }
+  const scale = store.zoom
+  return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) }
+})
+const frameStyle = computed(() => ({
+  width: frameSize.value.width + 'px', height: frameSize.value.height + 'px',
+}))
+
+// 等待后端或离线时，按同一选区定位原图。旋转前的图片宽高在 90° 时对调。
+const photoStyle = computed(() => {
+  if (store.backendActive || store.showOriginal) return {}
+  const { rotate, flipH, flipV, rect } = store.previewCrop
+  const [x, y, w, h] = rect ?? fullRect
+  const width = frameSize.value.width / w
+  const height = frameSize.value.height / h
   return {
-    width: `${Math.round(w)}px`,
-    height: `${Math.round(h)}px`,
-    transform: `scale(${store.zoom})`,
+    width: (rotate % 180 ? height : width) + 'px',
+    height: (rotate % 180 ? width : height) + 'px',
+    left: (0.5 - x) * width + 'px',
+    top: (0.5 - y) * height + 'px',
+    transform: `translate(-50%, -50%) scale(${flipH ? -1 : 1}, ${flipV ? -1 : 1}) rotate(${rotate}deg)`,
   }
 })
 
@@ -80,7 +98,7 @@ const faceBox = computed(() => store.ops.advanced.faceBox)
   <section class="stage">
     <div ref="canvasEl" class="canvas">
       <div class="frame" :style="frameStyle">
-        <div class="photo" :style="{ transform: store.photoTransform }">
+        <div class="photo" :style="photoStyle">
           <img
             ref="imgEl"
             class="layer base"
@@ -122,21 +140,20 @@ const faceBox = computed(() => store.ops.advanced.faceBox)
           >
             <span class="face-tag">face 0.97</span>
           </div>
-
-          <div v-if="store.tool === 'crop'" class="crop-grid" />
         </div>
+        <CropOverlay v-if="store.cropDraft && !store.showOriginal" :key="store.image.src" />
       </div>
+    </div>
 
-      <div v-if="store.showOriginal" class="badge-original">原图</div>
-      <div class="stage-hint">
-        {{
-          store.backendActive
-            ? `后端渲染 · ${store.backend.width}×${store.backend.height} 预览${
-                store.backend.applied.length ? ' · ' + store.backend.applied.join(' → ') : ' · 原图'
-              }`
-            : '前端模拟预览 · CSS / SVG 近似'
-        }}
-      </div>
+    <div v-if="store.showOriginal" class="badge-original">原图</div>
+    <div class="stage-hint">
+      {{
+        store.backendActive
+          ? `后端渲染 · ${store.backend.width}×${store.backend.height} 预览${
+              store.backend.applied.length ? ' · ' + store.backend.applied.join(' → ') : ' · 原图'
+            }`
+          : '前端模拟预览 · CSS / SVG 近似'
+      }}
     </div>
   </section>
 </template>
@@ -155,23 +172,20 @@ const faceBox = computed(() => store.ops.advanced.faceBox)
   flex: 1;
   min-height: 0;
   display: grid;
-  place-items: center;
-  overflow: hidden;
+  place-items: safe center;
+  overflow: auto;
   background-image: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.05) 1px, transparent 0);
   background-size: 22px 22px;
 }
 .frame {
   position: relative;
   overflow: hidden;
-  border-radius: 12px;
   background: #06080b;
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.07);
-  transition: width 0.18s ease, height 0.18s ease, transform 0.18s ease;
 }
 .photo {
   position: absolute;
   inset: 0;
-  transition: transform 0.2s ease;
   transform-origin: center center;
 }
 .layer {
@@ -181,7 +195,7 @@ const faceBox = computed(() => store.ops.advanced.faceBox)
   height: 100%;
 }
 .base {
-  object-fit: cover;
+  object-fit: fill;
   display: block;
   user-select: none;
 }
@@ -239,31 +253,6 @@ const faceBox = computed(() => store.ops.advanced.faceBox)
   font-weight: 700;
   font-family: var(--mono);
   white-space: nowrap;
-}
-.crop-grid {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image: linear-gradient(
-      to right,
-      transparent calc(33.33% - 0.5px),
-      rgba(255, 255, 255, 0.35) 33.33%,
-      transparent calc(33.33% + 0.5px),
-      transparent calc(66.66% - 0.5px),
-      rgba(255, 255, 255, 0.35) 66.66%,
-      transparent calc(66.66% + 0.5px)
-    ),
-    linear-gradient(
-      to bottom,
-      transparent calc(33.33% - 0.5px),
-      rgba(255, 255, 255, 0.35) 33.33%,
-      transparent calc(33.33% + 0.5px),
-      transparent calc(66.66% - 0.5px),
-      rgba(255, 255, 255, 0.35) 66.66%,
-      transparent calc(66.66% + 0.5px)
-    );
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
-  border-radius: 12px;
 }
 .badge-original {
   position: absolute;
