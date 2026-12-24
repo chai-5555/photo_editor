@@ -25,6 +25,11 @@ function onFileChange(event: Event) {
   ;(event.target as HTMLInputElement).value = ''
 }
 
+function openExport() {
+  if (store.cropChanged) return store.toast('请先确认或取消裁剪')
+  store.exportOpen = true
+}
+
 function compareDown() {
   store.showOriginal = true
 }
@@ -100,7 +105,7 @@ async function logout() {
     </button>
     <input ref="fileInput" type="file" accept="image/*" class="hidden-input" @change="onFileChange" />
 
-    <button class="btn btn-primary" @click="store.exportOpen = true">
+    <button class="btn btn-primary" @click="openExport">
       <Icon name="download" :size="15" />
       导出
     </button>

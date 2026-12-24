@@ -77,7 +77,10 @@ function onKeydown(event: KeyboardEvent) {
     if (event.shiftKey) store.redo()
     else store.undo()
   }
-  if (event.key === 'Escape') store.exportOpen = false
+  if (event.key === 'Escape') {
+    if (store.exportOpen) store.exportOpen = false
+    else store.cancelCrop()
+  }
 }
 
 onMounted(() => {

@@ -2,6 +2,8 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { api, ApiError } from '@/api/client'
 import type {
+  CropDraft,
+  CropOps,
   CurveChannel,
   CurvePoint,
   EditorOps,
@@ -13,6 +15,7 @@ import type {
 import { buildLut, lutToCssGradient, lutToTableValues } from '@/utils/curve'
 import { histogramFrom, samplePixels } from '@/utils/histogram'
 import { filterPresets, hslRanges, watermarkPositions } from '@/data/presets'
+import { composeCrop, fullRect, orientedSize, pixelRect, previewLimit } from '@/utils/crop'
 
 export const sampleImages: SampleImage[] = [
   { id: 'landscape-1', name: '海边栈道.jpg', src: '/samples/landscape-01.jpg' },
@@ -43,7 +46,7 @@ function createDefaultOps(): EditorOps {
     color: { temperature: 0, tint: 0, filterId: 'none', filterStrength: 70 },
     equalize: { enabled: false, strength: 45, clahe: false, clipLimit: 2 },
     detail: { sharpen: 0, denoise: 0, clarity: 0 },
-    crop: { ratio: 'free', rotate: 0, flipH: false, flipV: false },
+    crop: { rect: null, ratio: 'free', rotate: 0, flipH: false, flipV: false },
     hsl: { range: 'orange', hue: zero(), saturation: zero(), luminance: zero() },
     portrait: { detected: false, smooth: 0, whiten: 0, slim: 0, showBox: true },
     text: { enabled: false, content: 'PhotoLab', size: 48, color: '#ffffff', opacity: 90, position: 'br' },
@@ -59,17 +62,6 @@ function createDefaultOps(): EditorOps {
   }
 }
 
-const ratioValue = (ratio: string): number | null => {
-  const map: Record<string, number> = {
-    '1:1': 1,
-    '4:3': 4 / 3,
-    '3:4': 3 / 4,
-    '16:9': 16 / 9,
-    '9:16': 9 / 16,
-  }
-  return map[ratio] ?? null
-}
-
 export const useEditorStore = defineStore('editor', () => {
   const tool = ref<ToolId>('adjust')
   const ops = reactive<EditorOps>(createDefaultOps())
@@ -77,6 +69,24 @@ export const useEditorStore = defineStore('editor', () => {
   const histogram = ref<Histogram | null>(null)
   const showOriginal = ref(false)
   const zoom = ref(1)
+  // 草稿独立于 ops，拖动时不触发渲染请求和撤销记录。
+  const cropDraft = ref<CropDraft | null>(null)
+  // 预览只使用上一步确认的范围，当前选框留在浏览器中绘制。
+  const previewCrop = computed<CropOps>(() => {
+    const draft = cropDraft.value
+    if (!draft) return ops.crop
+    return { rect: draft.baseRect, ratio: 'free', rotate: draft.rotate, flipH: draft.flipH, flipV: draft.flipV }
+  })
+  const originalSize = computed(() => orientedSize(image.value, previewCrop.value.rotate))
+  const cropSize = computed(() => {
+    const [, , width, height] = pixelRect(previewCrop.value.rect ?? fullRect, originalSize.value)
+    return { width, height }
+  })
+  const cropPixels = computed(() => pixelRect(cropDraft.value?.rect ?? fullRect, cropSize.value))
+  const cropChanged = computed(() => !!cropDraft.value &&
+    JSON.stringify(composeCrop(cropDraft.value, originalSize.value)) !== JSON.stringify(ops.crop))
+  const canRestoreCrop = computed(() => !!(ops.crop.rect || ops.crop.rotate || ops.crop.flipH || ops.crop.flipV))
+  const previewKey = computed(() => JSON.stringify(previewCrop.value))
   const exportOpen = ref(false)
   const detecting = ref(false)
   const toasts = ref<{ id: number; text: string }[]>([])
@@ -89,6 +99,7 @@ export const useEditorStore = defineStore('editor', () => {
     status: 'idle' as BackendStatus,
     imageId: '',
     renderUrl: '',
+    cropKey: '',
     width: 0,
     height: 0,
     timeMs: 0,
@@ -99,7 +110,7 @@ export const useEditorStore = defineStore('editor', () => {
 
   /** 后端已返回过结果：此时预览用后端渲染图，几何与点运算不再由 CSS 模拟 */
   const backendActive = computed(
-    () => backend.enabled && backend.status !== 'error' && !!backend.renderUrl,
+    () => backend.enabled && backend.status !== 'error' && !!backend.renderUrl && backend.cropKey === previewKey.value,
   )
 
   const backendLabel = computed(() => {
@@ -125,22 +136,27 @@ export const useEditorStore = defineStore('editor', () => {
   let resetting = false
   let commitTimer: ReturnType<typeof setTimeout> | null = null
 
+  function recordSnapshot() {
+    if (commitTimer) clearTimeout(commitTimer)
+    commitTimer = null
+    const current = JSON.stringify(ops)
+    if (current === snapshots.value[snapshots.value.length - 1]) return
+    snapshots.value.push(current)
+    if (snapshots.value.length > 80) snapshots.value.shift()
+    future.value = []
+  }
+
   watch(
     () => JSON.stringify(ops),
     () => {
       if (restoring || resetting) return
       if (commitTimer) clearTimeout(commitTimer)
-      commitTimer = setTimeout(() => {
-        const current = JSON.stringify(ops)
-        if (current === snapshots.value[snapshots.value.length - 1]) return
-        snapshots.value.push(current)
-        if (snapshots.value.length > 80) snapshots.value.shift()
-        future.value = []
-      }, 350)
+      commitTimer = setTimeout(recordSnapshot, 350)
     },
   )
 
   function restore(snapshot: string) {
+    cancelCrop()
     restoring = true
     Object.assign(ops, JSON.parse(snapshot))
     nextTick(() => {
@@ -264,29 +280,12 @@ export const useEditorStore = defineStore('editor', () => {
 
   /* ---------------- 画幅与几何 ---------------- */
   const frameAspect = computed(() => {
+    if (showOriginal.value) return image.value.width / image.value.height
     // 后端渲染模式：直接采用结果图的真实宽高比（已含旋转与裁剪）
     if (backendActive.value && backend.width && backend.height) {
       return backend.width / backend.height
     }
-    const fixed = ratioValue(ops.crop.ratio)
-    if (fixed) return fixed
-    return image.value.width / Math.max(1, image.value.height)
-  })
-
-  const photoTransform = computed(() => {
-    // 几何已由后端完成，浏览器不再重复旋转/翻转
-    if (backendActive.value) return 'none'
-    const { rotate, flipH, flipV } = ops.crop
-    const parts: string[] = []
-    if (rotate) parts.push(`rotate(${rotate}deg)`)
-    if (rotate === 90 || rotate === 270) {
-      const ar = frameAspect.value
-      parts.push(`scale(${Math.max(ar, 1 / ar).toFixed(4)})`)
-    }
-    const sx = flipH ? -1 : 1
-    const sy = flipV ? -1 : 1
-    if (sx !== 1 || sy !== 1) parts.push(`scale(${sx}, ${sy})`)
-    return parts.join(' ') || 'none'
+    return cropSize.value.width / cropSize.value.height
   })
 
   const faceLayerStyle = computed(() => {
@@ -339,15 +338,64 @@ export const useEditorStore = defineStore('editor', () => {
   }
 
   /* ---------------- 操作 ---------------- */
+  function beginCrop() {
+    if (cropDraft.value) return
+    cropDraft.value = { ...ops.crop, baseRect: ops.crop.rect, rect: null, ratio: 'free' }
+  }
+
+  function cancelCrop() {
+    cropDraft.value = null
+  }
+
+  function restoreFullImage() {
+    recordSnapshot()
+    cancelCrop()
+    ops.crop = createDefaultOps().crop
+    recordSnapshot()
+    toast('已恢复完整原图，保留调色等其他调整')
+  }
+
+  function applyCrop() {
+    const draft = cropDraft.value
+    if (!draft) return
+    const [, , width, height] = cropPixels.value
+    const size = originalSize.value
+    const full = width === size.width && height === size.height
+    const scale = Math.min(1, previewLimit / Math.max(size.width, size.height))
+    if (!full && Math.min(width, height) * scale < 8) {
+      toast('选区太小，请放大裁剪框或更换比例')
+      return
+    }
+    recordSnapshot()
+    ops.crop = composeCrop(draft, size)
+    cancelCrop()
+    recordSnapshot()
+  }
+
   function setTool(id: ToolId) {
+    if (id !== 'crop' && cropDraft.value) {
+      if (cropChanged.value) toast('已取消未确认的裁剪')
+      cancelCrop()
+    }
     tool.value = id
+    if (id === 'crop') beginCrop()
   }
 
   function setImage(meta: ImageMeta) {
+    const changed = image.value.src !== meta.src
     image.value = meta
     ops.advanced.faceBox = null
     ops.portrait.detected = false
     zoom.value = 1
+    if (changed) {
+      cancelCrop()
+      ops.crop = createDefaultOps().crop
+      // 不允许撤销把上一张图的选区带到新素材。
+      if (commitTimer) clearTimeout(commitTimer)
+      snapshots.value = [JSON.stringify(ops)]
+      future.value = []
+      if (tool.value === 'crop') beginCrop()
+    }
   }
 
   /** 载入图片并探测真实尺寸（上传、切换素材都走这里） */
@@ -362,12 +410,18 @@ export const useEditorStore = defineStore('editor', () => {
 
   function resetAll() {
     Object.assign(ops, createDefaultOps())
+    cancelCrop()
+    if (tool.value === 'crop') beginCrop()
     toast('已恢复全部参数')
   }
 
   function resetTool(id: ToolId) {
     const fresh = createDefaultOps()
-    if (id === 'adjust') {
+    if (id === 'crop') {
+      cropDraft.value = { ...fresh.crop, baseRect: null }
+      toast('已重置构图草稿，确认后生效')
+      return
+    } else if (id === 'adjust') {
       Object.assign(ops.basic, fresh.basic)
       Object.assign(ops.equalize, fresh.equalize)
     } else {
@@ -441,8 +495,9 @@ export const useEditorStore = defineStore('editor', () => {
   let renderToken = 0
   let renderTimer: ReturnType<typeof setTimeout> | null = null
 
-  function plainOps() {
-    return JSON.parse(JSON.stringify(ops))
+  function plainOps(preview = false) {
+    const crop = preview ? previewCrop.value : ops.crop
+    return JSON.parse(JSON.stringify({ ...ops, crop }))
   }
 
   async function ensureImageId(): Promise<string> {
@@ -464,9 +519,10 @@ export const useEditorStore = defineStore('editor', () => {
       const imageId = await ensureImageId()
       if (token !== renderToken) return
       backend.status = 'rendering'
-      const result = await api.render({ imageId, ops: plainOps(), maxSize: 1024, quality: 82 })
+      const key = previewKey.value
+      const result = await api.render({ imageId, ops: plainOps(true), maxSize: previewLimit, quality: 82 })
       if (token !== renderToken) return
-
+      backend.cropKey = key
       backend.renderUrl = result.url
       backend.width = result.width
       backend.height = result.height
@@ -525,7 +581,7 @@ export const useEditorStore = defineStore('editor', () => {
   }
 
   watch(
-    () => JSON.stringify(ops),
+    () => JSON.stringify({ ...ops, crop: previewCrop.value }),
     () => {
       if (!resetting) scheduleRender()
     },
@@ -535,6 +591,7 @@ export const useEditorStore = defineStore('editor', () => {
     () => image.value.src,
     () => {
       if (resetting) return
+      if (renderTimer) clearTimeout(renderTimer)
       backend.imageId = ''
       backend.renderUrl = ''
       backend.status = 'idle'
@@ -561,6 +618,7 @@ export const useEditorStore = defineStore('editor', () => {
       URL.revokeObjectURL(image.value.src)
     }
     tool.value = 'adjust'
+    cancelCrop()
     Object.assign(ops, createDefaultOps())
     image.value = {
       src: '/samples/landscape-01.jpg',
@@ -630,7 +688,17 @@ export const useEditorStore = defineStore('editor', () => {
     watermarkStyle,
     textStyle,
     frameAspect,
-    photoTransform,
+    previewCrop,
+    cropDraft,
+    originalSize,
+    cropSize,
+    cropPixels,
+    cropChanged,
+    beginCrop,
+    cancelCrop,
+    applyCrop,
+    canRestoreCrop,
+    restoreFullImage,
     faceLayerStyle,
     faceBoxStyle,
     setTool,
