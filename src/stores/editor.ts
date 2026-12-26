@@ -41,7 +41,6 @@ function createDefaultOps(): EditorOps {
       highlights: 0,
       shadows: 0,
       saturation: 0,
-      vibrance: 0,
     },
     color: { temperature: 0, tint: 0, filterId: 'none', filterStrength: 70 },
     equalize: { enabled: false, strength: 45, clahe: false, clipLimit: 2 },
@@ -210,7 +209,7 @@ export const useEditorStore = defineStore('editor', () => {
   const lightExponent = computed(() => 2 ** (-0.6 * ops.basic.light / 100))
   const previewFilter = computed(() => {
     const b = ops.basic
-    const saturate = Math.max(0, 1 + b.saturation / 100 + (b.vibrance / 100) * 0.25)
+    const saturate = Math.max(0, 1 + b.saturation / 100)
     const list = [
       'url(#linearToneFilter)',
       `saturate(${saturate.toFixed(4)})`,
