@@ -37,7 +37,6 @@ const store = useEditorStore()
     <div class="group">
       <span class="section-label">色彩</span>
       <SliderRow v-model="store.ops.basic.saturation" label="饱和度" />
-      <SliderRow v-model="store.ops.basic.vibrance" label="鲜艳度" />
     </div>
 
     <div class="group">

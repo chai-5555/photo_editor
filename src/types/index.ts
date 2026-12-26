@@ -24,7 +24,6 @@ export interface BasicOps {
   highlights: number
   shadows: number
   saturation: number
-  vibrance: number
 }
 
 export interface ColorOps {

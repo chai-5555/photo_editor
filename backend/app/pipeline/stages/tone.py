@@ -21,7 +21,6 @@ def active(ops: Ops) -> bool:
             b.highlights,
             b.shadows,
             b.saturation,
-            b.vibrance,
         )
     )
 
@@ -57,11 +56,10 @@ def apply(img: np.ndarray, ops: Ops) -> np.ndarray:
         delta = delta + (b.highlights / 100.0 * 0.22) * w_highlight
         out = out + delta[..., None]
 
-    # 饱和度 / 鲜艳度：与灰度做线性混合，保持亮度
-    if b.saturation or b.vibrance:
+    # 全局饱和度：-100 完全去色，+100 将各通道与灰度的差值放大一倍。
+    if b.saturation:
         gray = (out @ LUMA)[..., None]
-        # -100 完全去色、+100 翻倍；鲜艳度在此基础上小幅加权
-        k = max(0.0, 1.0 + b.saturation / 100.0 + b.vibrance / 100.0 * 0.25)
+        k = max(0.0, 1.0 + b.saturation / 100.0)
         out = gray + (out - gray) * np.float32(k)
 
     return np.clip(out, 0.0, 1.0).astype(np.float32)

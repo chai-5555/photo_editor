@@ -34,7 +34,6 @@ class BasicOps(BaseModel):
     highlights: int = 0
     shadows: int = 0
     saturation: int = 0
-    vibrance: int = 0
 
 
 class CurvePoint(BaseModel):
