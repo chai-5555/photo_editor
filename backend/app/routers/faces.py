@@ -22,21 +22,23 @@ def detect_faces(req: FaceDetectRequest, user: dict = Depends(get_current_user))
             detail={"code": "IMAGE_NOT_FOUND", "message": "图片不存在或已过期，请重新上传"},
         )
 
+    if not face.available():
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "FACE_MODEL_UNAVAILABLE", "message": "人脸检测不可用，请检查 MediaPipe 依赖及模型文件"},
+        )
     started = time.perf_counter()
     max_size = max(256, min(PREVIEW_MAX_SIZE, int(req.maxSize)))
     img = codec.resize_long_edge(codec.decode_file(record.source), max_size)
-    faces = face.detect_faces(
-        img,
-        scale_factor=max(1.01, min(2.0, float(req.scaleFactor))),
-        min_neighbors=max(1, int(req.minNeighbors)),
-    )
+    faces, landmarks = face.detect_faces(img)
     elapsed = (time.perf_counter() - started) * 1000.0
 
     height, width = img.shape[:2]
     return {
         "faces": faces,
-        "backend": "haar",
-        "available": face.available(),
+        "landmarks": landmarks,
+        "backend": "mediapipe",
+        "available": True,
         "imageSize": [width, height],
         "timeMs": round(elapsed, 1),
     }

@@ -14,6 +14,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from .algorithms import face
 from .config import CORS_ORIGINS, VERSION
 from .db import cleanup_expired_sessions, init_db
 from .pipeline.engine import STAGES
@@ -42,19 +43,16 @@ async def lifespan(_: FastAPI):
     init_db()
     cleanup_orphans()
     cleanup_task = asyncio.create_task(_cleanup_loop(CLEANUP_INTERVAL_SECONDS))
-    # 预加载 Haar 模型：放在主线程，避免首个请求在线程池里初始化
-    try:
-        from .algorithms.face import warmup
-
-        warmup()
-    except Exception:  # noqa: BLE001 - 模型缺失不应阻止服务启动
-        pass
+    # 人脸检测模型缺失时仍允许使用其他修图工具。
+    if not face.available():
+        logger.warning("MediaPipe Face Landmarker 未加载，请检查依赖及 face_landmarker.task")
     try:
         yield
     finally:
         cleanup_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await cleanup_task
+        face.close()
 
 
 app = FastAPI(

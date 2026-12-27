@@ -10,6 +10,7 @@ from ..config import PREVIEW_MAX_SIZE, PREVIEW_MAX_SIZE_LIMIT, PREVIEW_QUALITY
 from ..dependencies import get_current_user
 from ..pipeline import engine
 from ..pipeline.cache import NodeCache
+from ..pipeline.stages import geometry, portrait
 from ..schemas import ExportRequest, RenderRequest, RenderResponse
 from ..storage import RenderStore, get_image
 
@@ -48,6 +49,14 @@ def render_preview(req: RenderRequest, user: dict = Depends(get_current_user)) -
 
     elapsed = (time.perf_counter() - started) * 1000.0
     height, width = out.shape[:2]
+    # 保留旧版预览使用的裁剪范围。新面板直接绘制 faceBoxes 中已映射的轮廓。
+    face_viewport = None
+    if req.ops.portrait.faces:
+        h, w = img.shape[:2]
+        if req.ops.crop.rotate % 360 in (90, 270):
+            w, h = h, w
+        left, top, right, bottom = geometry.crop_bounds(w, h, req.ops.crop)
+        face_viewport = (left / w, top / h, (right - left) / w, (bottom - top) / h)
 
     return RenderResponse(
         renderId=render_id,
@@ -58,6 +67,8 @@ def render_preview(req: RenderRequest, user: dict = Depends(get_current_user)) -
         renderTimeMs=round(elapsed, 1),
         fromCache=from_cache,
         appliedStages=applied,
+        faceBoxes=portrait.visible_faces(req.ops, img.shape[:2]),
+        faceViewport=face_viewport,
     )
 
 

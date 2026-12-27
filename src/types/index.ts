@@ -70,11 +70,11 @@ export interface HslOps {
 }
 
 export interface PortraitOps {
-  detected: boolean
+  /** 原图上的归一化检测框，构图变化后由后端统一映射。 */
+  faces: FaceBox[]
   smooth: number
   whiten: number
   slim: number
-  showBox: boolean
 }
 
 export interface TextOps {
@@ -93,17 +93,20 @@ export interface WatermarkOps {
   position: string
 }
 
+export type FacePoint = [x: number, y: number]
+
 export interface FaceBox {
   x: number
   y: number
   w: number
   h: number
+  /** 按面部外缘排列的归一化坐标，供预览描边和美颜掩膜共用。 */
+  outline?: FacePoint[]
 }
 
 export interface AdvancedOps {
   dehaze: number
   watermark: WatermarkOps
-  faceBox: FaceBox | null
 }
 
 export interface CurveOps {

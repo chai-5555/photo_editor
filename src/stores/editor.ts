@@ -7,6 +7,7 @@ import type {
   CurveChannel,
   CurvePoint,
   EditorOps,
+  FaceBox,
   Histogram,
   ImageMeta,
   SampleImage,
@@ -23,6 +24,13 @@ export const sampleImages: SampleImage[] = [
   { id: 'group-1', name: '群像.jpg', src: '/samples/group-01.jpg' },
   { id: 'fog-1', name: '雾天道路.jpg', src: '/samples/fog-01.jpg' },
   { id: 'landscape-2', name: '沙滩.jpg', src: '/samples/landscape-02.jpg' },
+]
+
+// MediaPipe 的 FACE_LANDMARKS_FACE_OVAL 顺序，从额头沿面部外缘绕一圈。
+const faceOvalIndices = [
+  10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288,
+  397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136,
+  172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
 ]
 
 const identityPoints = (): CurvePoint[] => [
@@ -47,12 +55,11 @@ function createDefaultOps(): EditorOps {
     detail: { sharpen: 0, denoise: 0, clarity: 0 },
     crop: { rect: null, ratio: 'free', rotate: 0, flipH: false, flipV: false },
     hsl: { range: 'orange', hue: zero(), saturation: zero(), luminance: zero() },
-    portrait: { detected: false, smooth: 0, whiten: 0, slim: 0, showBox: true },
+    portrait: { faces: [], smooth: 0, whiten: 0, slim: 0 },
     text: { enabled: false, content: 'PhotoLab', size: 48, color: '#ffffff', opacity: 90, position: 'br' },
     advanced: {
       dehaze: 0,
       watermark: { enabled: false, text: 'PhotoLab · 数字信号与图像处理实践', opacity: 18, position: 'br' },
-      faceBox: null,
     },
     curve: {
       channel: 'rgb',
@@ -88,6 +95,10 @@ export const useEditorStore = defineStore('editor', () => {
   const previewKey = computed(() => JSON.stringify(previewCrop.value))
   const exportOpen = ref(false)
   const detecting = ref(false)
+  const detectionMessage = ref('')
+  // 开关只控制描边，关闭时仍用同一条轮廓生成美颜掩膜。
+  const showFaceOutline = ref(true)
+  let detectionToken = 0
   const toasts = ref<{ id: number; text: string }[]>([])
 
   /* ---------------- 后端渲染状态 ---------------- */
@@ -99,6 +110,8 @@ export const useEditorStore = defineStore('editor', () => {
     imageId: '',
     renderUrl: '',
     cropKey: '',
+    faceKey: '',
+    faceBoxes: [] as FaceBox[],
     width: 0,
     height: 0,
     timeMs: 0,
@@ -156,6 +169,7 @@ export const useEditorStore = defineStore('editor', () => {
 
   function restore(snapshot: string) {
     cancelCrop()
+    cancelDetection()
     restoring = true
     Object.assign(ops, JSON.parse(snapshot))
     nextTick(() => {
@@ -287,35 +301,23 @@ export const useEditorStore = defineStore('editor', () => {
     return cropSize.value.width / cropSize.value.height
   })
 
-  const faceLayerStyle = computed(() => {
-    // 后端已接管美颜，浏览器不再叠加模糊层
-    if (backendActive.value) return null
-    const box = ops.advanced.faceBox
-    const p = ops.portrait
-    if (!box || !p.detected) return null
-    const cx = (box.x + box.w / 2) * 100
-    const cy = (box.y + box.h / 2) * 100
-    const rx = (box.w / 2) * 100
-    const ry = (box.h / 2) * 100
-    const scaleX = 1 - (p.slim / 100) * 0.08
-    const base = backendActive.value ? overlayFilter.value : previewFilter.value
-    return {
-      filter: `${base === 'none' ? '' : base} blur(${((p.smooth / 100) * 3.2).toFixed(2)}px) brightness(${(1 + (p.whiten / 100) * 0.12).toFixed(3)})`,
-      clipPath: `ellipse(${rx}% ${ry}% at ${cx}% ${cy}%)`,
-      transform: `scaleX(${scaleX.toFixed(4)})`,
-      transformOrigin: `${cx}% ${cy}%`,
-    }
-  })
-
-  const faceBoxStyle = computed(() => {
-    const box = ops.advanced.faceBox
-    if (!box) return null
-    return {
-      left: `${box.x * 100}%`,
-      top: `${box.y * 100}%`,
-      width: `${box.w * 100}%`,
-      height: `${box.h * 100}%`,
-    }
+  // 框和预览图来自同一次渲染，裁剪、旋转和导出都使用后端的坐标映射。
+  const faceKey = computed(() => JSON.stringify(ops.portrait.faces))
+  const visibleFaces = computed(() =>
+    backendActive.value && backend.faceKey === faceKey.value ? backend.faceBoxes : [],
+  )
+  const visibleFaceOutlines = computed(() =>
+    visibleFaces.value.flatMap(face => face.outline ? [face.outline] : []),
+  )
+  const portraitStatus = computed(() => {
+    if (!backend.enabled) return '请先开启后端渲染'
+    if (detecting.value) return '正在检测人脸…'
+    if (detectionMessage.value) return detectionMessage.value
+    if (backend.status === 'error') return '后端未连接'
+    if (!ops.portrait.faces.length) return '尚未检测人脸'
+    if (!backendActive.value || backend.faceKey !== faceKey.value) return '正在定位人脸…'
+    const count = visibleFaces.value.length
+    return count ? `已检测到 ${count} 张人脸` : '当前裁剪范围内无人脸'
   })
 
   /* ---------------- 直方图 ---------------- */
@@ -383,8 +385,7 @@ export const useEditorStore = defineStore('editor', () => {
   function setImage(meta: ImageMeta) {
     const changed = image.value.src !== meta.src
     image.value = meta
-    ops.advanced.faceBox = null
-    ops.portrait.detected = false
+    clearFace()
     zoom.value = 1
     if (changed) {
       cancelCrop()
@@ -408,6 +409,8 @@ export const useEditorStore = defineStore('editor', () => {
   }
 
   function resetAll() {
+    cancelDetection()
+    showFaceOutline.value = true
     Object.assign(ops, createDefaultOps())
     cancelCrop()
     if (tool.value === 'crop') beginCrop()
@@ -415,6 +418,10 @@ export const useEditorStore = defineStore('editor', () => {
   }
 
   function resetTool(id: ToolId) {
+    if (id === 'portrait') {
+      cancelDetection()
+      showFaceOutline.value = true
+    }
     const fresh = createDefaultOps()
     if (id === 'crop') {
       cropDraft.value = { ...fresh.crop, baseRect: null }
@@ -437,46 +444,51 @@ export const useEditorStore = defineStore('editor', () => {
     ops.curve.points[ops.curve.channel] = points
   }
 
-  async function detectFace() {
-    if (detecting.value) return
-    detecting.value = true
-    try {
-      const imageId = await ensureImageId()
-      const result = await api.detectFaces({ imageId, maxSize: 640 })
-      if (!result.faces.length) {
-        ops.advanced.faceBox = null
-        ops.portrait.detected = false
-        toast(`未检测到人脸 · ${Math.round(result.timeMs)}ms`)
-        return
-      }
-      const first = result.faces[0]
-      ops.advanced.faceBox = { x: first.x, y: first.y, w: first.w, h: first.h }
-      ops.portrait.detected = true
-      ops.portrait.smooth = Math.max(ops.portrait.smooth, 45)
-      ops.portrait.whiten = Math.max(ops.portrait.whiten, 20)
-      toast(`检测到 ${result.faces.length} 张人脸 · ${Math.round(result.timeMs)}ms`)
-    } catch (error) {
-      if (error instanceof ApiError) {
-        if (error.status === 401) return
-        if (error.status >= 400 && error.status < 500) {
-          toast(error.message)
-          return
-        }
-      }
-      // 后端不可用时退回占位框，保证界面演示不中断
-      ops.advanced.faceBox = { x: 0.36, y: 0.1, w: 0.28, h: 0.3 }
-      ops.portrait.detected = true
-      ops.portrait.smooth = Math.max(ops.portrait.smooth, 45)
-      ops.portrait.whiten = Math.max(ops.portrait.whiten, 20)
-      toast('后端未连接，使用占位检测框')
-    } finally {
-      detecting.value = false
-    }
+  function cancelDetection() {
+    detectionToken++
+    detecting.value = false
+    detectionMessage.value = ''
   }
 
   function clearFace() {
-    ops.advanced.faceBox = null
-    ops.portrait.detected = false
+    cancelDetection()
+    ops.portrait.faces = []
+  }
+
+  async function detectFace() {
+    if (detecting.value || !backend.enabled) return
+    const token = ++detectionToken
+    detecting.value = true
+    detectionMessage.value = ''
+    try {
+      const imageId = await ensureImageId()
+      if (token !== detectionToken) return
+      const result = await api.detectFaces({ imageId, maxSize: 640 })
+      if (token !== detectionToken || backend.imageId !== imageId) return
+      if (!result.available) throw new ApiError('人脸检测模型不可用', 503)
+
+      const p = ops.portrait
+      const initial = p.faces.length === 0
+      // 每张脸只保存 36 个外轮廓点，撤销、预览和导出都跟随对应的人脸框。
+      p.faces = result.faces.map((box, i) => ({
+        ...box,
+        outline: faceOvalIndices.map(index => result.landmarks[i][index]),
+      }))
+      if (!p.faces.length) {
+        detectionMessage.value = '未检测到人脸'
+      } else if (initial && !p.smooth && !p.whiten && !p.slim) {
+        p.smooth = 45
+        p.whiten = 20
+      }
+      recordSnapshot()
+    } catch (error) {
+      if (token !== detectionToken) return
+      ops.portrait.faces = []
+      detectionMessage.value = error instanceof ApiError ? error.message : '检测失败，请检查后端和模型'
+      toast(detectionMessage.value)
+    } finally {
+      if (token === detectionToken) detecting.value = false
+    }
   }
 
   /* ---------------- 提示 ---------------- */
@@ -501,11 +513,13 @@ export const useEditorStore = defineStore('editor', () => {
 
   async function ensureImageId(): Promise<string> {
     if (backend.imageId && uploadedFor === image.value.src) return backend.imageId
+    const { src, name } = image.value
     backend.status = 'uploading'
-    const response = await fetch(image.value.src)
+    const response = await fetch(src)
     if (!response.ok) throw new Error(`读取源图失败：HTTP ${response.status}`)
     const blob = await response.blob()
-    const meta = await api.upload(blob, image.value.name || 'image.jpg')
+    const meta = await api.upload(blob, name || 'image.jpg')
+    if (image.value.src !== src) throw new Error('图片已切换')
     backend.imageId = meta.imageId
     uploadedFor = image.value.src
     return meta.imageId
@@ -519,9 +533,12 @@ export const useEditorStore = defineStore('editor', () => {
       if (token !== renderToken) return
       backend.status = 'rendering'
       const key = previewKey.value
+      const requestedFaces = faceKey.value
       const result = await api.render({ imageId, ops: plainOps(true), maxSize: previewLimit, quality: 82 })
       if (token !== renderToken) return
       backend.cropKey = key
+      backend.faceKey = requestedFaces
+      backend.faceBoxes = result.faceBoxes ?? []
       backend.renderUrl = result.url
       backend.width = result.width
       backend.height = result.height
@@ -561,6 +578,7 @@ export const useEditorStore = defineStore('editor', () => {
 
   /** 后端不可用时可手动切回前端模拟，演示不至于中断 */
   function toggleBackend() {
+    cancelDetection()
     backend.enabled = !backend.enabled
     if (backend.enabled) {
       void requestRender()
@@ -629,7 +647,8 @@ export const useEditorStore = defineStore('editor', () => {
     showOriginal.value = false
     zoom.value = 1
     exportOpen.value = false
-    detecting.value = false
+    cancelDetection()
+    showFaceOutline.value = true
     toasts.value = []
     snapshots.value = [JSON.stringify(ops)]
     future.value = []
@@ -637,6 +656,8 @@ export const useEditorStore = defineStore('editor', () => {
     backend.status = 'idle'
     backend.imageId = ''
     backend.renderUrl = ''
+    backend.faceBoxes = []
+    backend.faceKey = ''
     backend.width = 0
     backend.height = 0
     backend.timeMs = 0
@@ -698,8 +719,10 @@ export const useEditorStore = defineStore('editor', () => {
     applyCrop,
     canRestoreCrop,
     restoreFullImage,
-    faceLayerStyle,
-    faceBoxStyle,
+    visibleFaces,
+    visibleFaceOutlines,
+    showFaceOutline,
+    portraitStatus,
     setTool,
     setImage,
     loadImage,

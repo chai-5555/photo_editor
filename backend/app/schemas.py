@@ -7,7 +7,7 @@
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 
 
 def _identity_points() -> list["CurvePoint"]:
@@ -100,13 +100,23 @@ class AdvancedOps(BaseModel):
     faceBox: dict[str, float] | None = None
 
 
+class FaceBox(BaseModel):
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(gt=0, le=1)
+    h: float = Field(gt=0, le=1)
+    # 原图上按顺序连接的脸部外缘。贴近画面边缘时，部分点可能超出画面。
+    outline: list[tuple[FiniteFloat, FiniteFloat]] | None = Field(default=None, min_length=3, max_length=36)
+
+
 class PortraitOps(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     detected: bool = False
-    smooth: int = 0
-    whiten: int = 0
-    slim: int = 0
+    faces: list[FaceBox] = Field(default_factory=list)
+    smooth: int = Field(default=0, ge=0, le=100)
+    whiten: int = Field(default=0, ge=0, le=100)
+    slim: int = Field(default=0, ge=0, le=100)
     showBox: bool = True
 
 
@@ -146,8 +156,6 @@ class RenderRequest(BaseModel):
 class FaceDetectRequest(BaseModel):
     imageId: str
     maxSize: int = 1024
-    scaleFactor: float = 1.12
-    minNeighbors: int = 5
 
 
 class ExportOptions(BaseModel):
@@ -182,6 +190,8 @@ class RenderResponse(BaseModel):
     renderTimeMs: float
     fromCache: bool
     appliedStages: list[str]
+    faceBoxes: list[dict[str, float | list[tuple[float, float]]]] = Field(default_factory=list)
+    faceViewport: tuple[float, float, float, float] | None = None
 
 
 class RegisterRequest(BaseModel):
