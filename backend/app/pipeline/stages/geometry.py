@@ -1,10 +1,8 @@
 """几何变换：旋转、镜像、裁剪（比例或归一化矩形）。"""
 
-from typing import Callable
-
 import numpy as np
 
-from ...schemas import Ops
+from ...schemas import CropOps, Ops
 
 RATIOS = {
     "1:1": 1.0,
@@ -30,31 +28,30 @@ def signature(ops: Ops) -> str:
     return ops.crop.model_dump_json()
 
 
-def _center_crop_to_ratio(img: np.ndarray, ratio: float) -> np.ndarray:
-    h, w = img.shape[:2]
-    current = w / h
-    if abs(current - ratio) < 1e-3:
-        return img
-    if current > ratio:  # 太宽 → 裁左右
-        new_w = max(1, int(round(h * ratio)))
-        x0 = (w - new_w) // 2
-        return img[:, x0 : x0 + new_w]
-    new_h = max(1, int(round(w / ratio)))
-    y0 = (h - new_h) // 2
-    return img[y0 : y0 + new_h, :]
+def crop_bounds(width: int, height: int, crop: CropOps) -> tuple[int, int, int, int]:
+    """旋转和翻转完成后的有效裁剪边界，像素裁剪与人脸坐标共用。"""
+    x0, y0, x1, y1 = 0, 0, width, height
+    if crop.rect and len(crop.rect) == 4:
+        x, y, w, h = crop.rect
+        x0 = round(max(0.0, min(1.0, x)) * width)
+        y0 = round(max(0.0, min(1.0, y)) * height)
+        x1 = round(max(0.0, min(1.0, x + w)) * width)
+        y1 = round(max(0.0, min(1.0, y + h)) * height)
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            x0, y0, x1, y1 = 0, 0, width, height
 
-
-def _crop_rect(img: np.ndarray, rect: list[float]) -> np.ndarray:
-    """归一化 [x, y, w, h] → 像素裁剪。"""
-    h, w = img.shape[:2]
-    x, y, rw, rh = rect
-    x0 = int(round(max(0.0, min(1.0, x)) * w))
-    y0 = int(round(max(0.0, min(1.0, y)) * h))
-    x1 = int(round(max(0.0, min(1.0, x + rw)) * w))
-    y1 = int(round(max(0.0, min(1.0, y + rh)) * h))
-    if x1 - x0 < 8 or y1 - y0 < 8:
-        return img
-    return img[y0:y1, x0:x1]
+    ratio = RATIOS.get(crop.ratio)
+    w, h = x1 - x0, y1 - y0
+    if ratio and abs(w / h - ratio) >= 1e-3:
+        if w / h > ratio:
+            new_w = max(1, round(h * ratio))
+            x0 += (w - new_w) // 2
+            x1 = x0 + new_w
+        else:
+            new_h = max(1, round(w / ratio))
+            y0 += (h - new_h) // 2
+            y1 = y0 + new_h
+    return x0, y0, x1, y1
 
 
 def apply(img: np.ndarray, ops: Ops) -> np.ndarray:
@@ -76,14 +73,8 @@ def apply(img: np.ndarray, ops: Ops) -> np.ndarray:
     if c.flipV:
         img = img[::-1, :]
 
-    if c.rect and len(c.rect) == 4:
-        img = _crop_rect(img, c.rect)
-
-    ratio = RATIOS.get(c.ratio)
-    if ratio:
-        img = _center_crop_to_ratio(img, ratio)
-
-    return np.ascontiguousarray(img, dtype=np.float32)
+    x0, y0, x1, y1 = crop_bounds(img.shape[1], img.shape[0], c)
+    return np.ascontiguousarray(img[y0:y1, x0:x1], dtype=np.float32)
 
 
 STAGE = {

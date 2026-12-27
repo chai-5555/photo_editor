@@ -53,11 +53,20 @@ def run(
     """返回 (结果图像, 实际执行的阶段名, 是否全部命中缓存)。"""
     applied: list[str] = []
     all_hit = True
+    source_shape = img.shape[:2]
     prefix = _sha(image_id)
 
     for stage in STAGES:
         if not stage["active"](ops):
             continue
+
+        # 美颜阶段需要裁剪前的尺寸，整张脸被裁掉时跳过该阶段。
+        args = ()
+        if stage is portrait.STAGE:
+            boxes = portrait.visible_faces(ops, source_shape)
+            if not boxes:
+                continue
+            args = (boxes,)
 
         key = _sha(prefix + "|" + stage["name"] + "|" + stage["signature"](ops))
         cached: Any = cache.get(key) if cache is not None else None
@@ -66,7 +75,7 @@ def run(
             img = cached
         else:
             all_hit = False
-            img = stage["apply"](img, ops)
+            img = stage["apply"](img, ops, *args)
             if cache is not None:
                 cache.put(key, img)
 

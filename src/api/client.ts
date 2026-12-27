@@ -3,6 +3,8 @@
  * 开发期由 Vite 代理 /api → http://127.0.0.1:8000，生产环境同源部署。
  */
 
+import type { CropRect, FaceBox, FacePoint } from '@/types'
+
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api/v1'
 
 export interface ApiHistogram {
@@ -34,6 +36,8 @@ export interface RenderResult {
   renderTimeMs: number
   fromCache: boolean
   appliedStages: string[]
+  faceBoxes: FaceBox[]
+  faceViewport: CropRect | null
 }
 
 export interface RenderPayload {
@@ -49,16 +53,9 @@ export interface ExportPayload {
   options: { format: string; quality: number; maxSize: number | null }
 }
 
-export interface FaceBox {
-  x: number
-  y: number
-  w: number
-  h: number
-  score: number
-}
-
 export interface FaceDetectResult {
   faces: FaceBox[]
+  landmarks: FacePoint[][]
   backend: string
   available: boolean
   imageSize: [number, number]

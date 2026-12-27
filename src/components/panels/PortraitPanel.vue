@@ -1,41 +1,46 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import SliderRow from '@/components/controls/SliderRow.vue'
 import ToggleRow from '@/components/controls/ToggleRow.vue'
 import Icon from '@/components/Icon.vue'
 import { useEditorStore } from '@/stores/editor'
 
 const store = useEditorStore()
+const hasFaces = computed(() => store.visibleFaces.length > 0 && !store.detecting)
 </script>
 
 <template>
   <div class="pstack">
     <div class="detect-card">
       <div class="detect-head">
-        <span class="status" :class="{ ok: store.ops.portrait.detected }">
+        <span class="status" :class="{ ok: hasFaces }">
           <span class="status-dot" />
-          {{ store.ops.portrait.detected ? '已检测到 1 张人脸' : '尚未检测人脸' }}
+          {{ store.portraitStatus }}
         </span>
-        <span class="algo-tag">Haar / SSD</span>
+        <span class="algo-tag" title="MediaPipe Face Landmarker · 面部轮廓">MediaPipe</span>
       </div>
-      <button class="btn detect-btn" :disabled="store.detecting" @click="store.detectFace()">
+      <button
+        class="btn detect-btn"
+        :disabled="store.detecting || !store.backend.enabled || store.backend.status === 'uploading'"
+        @click="store.detectFace()"
+      >
         <Icon name="scan" :size="15" />
-        {{ store.detecting ? '检测中…' : store.ops.portrait.detected ? '重新检测' : '检测人脸' }}
+        {{ store.detecting ? '检测中…' : store.ops.portrait.faces.length ? '重新检测' : '检测人脸' }}
       </button>
-      <button v-if="store.ops.portrait.detected" class="link" @click="store.clearFace()">清除检测结果</button>
+      <ToggleRow v-model="store.showFaceOutline" label="显示人脸框" hint="仅控制预览中的青色轮廓" />
+      <button v-if="store.ops.portrait.faces.length" class="link" @click="store.clearFace()">清除检测结果</button>
     </div>
 
     <div class="group">
       <span class="section-label">美颜 · 仅人脸区域</span>
-      <SliderRow v-model="store.ops.portrait.smooth" label="磨皮" :min="0" :max="100" :disabled="!store.ops.portrait.detected" />
-      <SliderRow v-model="store.ops.portrait.whiten" label="美白" :min="0" :max="100" :disabled="!store.ops.portrait.detected" />
-      <SliderRow v-model="store.ops.portrait.slim" label="瘦脸" :min="0" :max="100" :disabled="!store.ops.portrait.detected" />
+      <SliderRow v-model="store.ops.portrait.smooth" label="磨皮" :min="0" :max="100" :disabled="!hasFaces" />
+      <SliderRow v-model="store.ops.portrait.whiten" label="美白" :min="0" :max="100" :disabled="!hasFaces" />
+      <SliderRow v-model="store.ops.portrait.slim" label="瘦脸" :min="0" :max="100" :disabled="!hasFaces" />
     </div>
 
-    <ToggleRow v-model="store.ops.portrait.showBox" label="显示人脸框" hint="检测框仅用于调试与展示" />
-
     <p class="hint">
-      后端 OpenCV Haar 级联检测人脸 → 椭圆掩膜羽化 → 导向滤波磨皮 + gamma 美白 + 局部 warp 瘦脸。
-      掩膜外像素逐位不变，这正是「只对人脸美颜」的实现方式。
+      同时调整画面内检测到的所有人脸。裁剪后，只处理脸部中心仍在画面内的人脸。
+      正面、清晰、无遮挡的照片更容易检测。
     </p>
   </div>
 </template>
@@ -110,8 +115,8 @@ const store = useEditorStore()
 }
 .hint {
   margin: 0;
-  font-size: 10.5px;
+  font-size: 12px;
   line-height: 1.65;
-  color: var(--muted-2);
+  color: var(--text-2);
 }
 </style>

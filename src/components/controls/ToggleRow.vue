@@ -13,6 +13,7 @@ defineEmits<{ 'update:modelValue': [boolean] }>()
       class="switch"
       :class="{ 'is-on': modelValue }"
       role="switch"
+      :aria-label="label"
       :aria-checked="modelValue"
       @click="$emit('update:modelValue', !modelValue)"
     >

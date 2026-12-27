@@ -2,6 +2,7 @@
 
 import io
 import uuid
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -178,14 +179,105 @@ def test_faces_detect_endpoint(client, image_bytes):
     resp = client.post("/api/v1/faces/detect", json={"imageId": meta["imageId"], "maxSize": 256})
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["backend"] == "haar"
+    assert body["backend"] == "mediapipe"
+    assert body["available"] is True
     assert isinstance(body["faces"], list)
     assert body["timeMs"] >= 0
+
+
+@pytest.mark.parametrize("sample, count", [
+    ("portrait-01.jpg", 1),
+    ("group-01.jpg", 5),
+    ("landscape-01.jpg", 0),
+])
+def test_mediapipe_sample_boxes(client, sample, count):
+    import mediapipe as mp
+
+    image = Path(__file__).resolve().parents[2] / "public" / "samples" / sample
+    meta = upload(client, image.read_bytes())
+    resp = client.post("/api/v1/faces/detect", json={"imageId": meta["imageId"], "maxSize": 640})
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    boxes, landmarks = data["faces"], data["landmarks"]
+    assert len(boxes) == len(landmarks) == count
+    for box, points in zip(boxes, landmarks):
+        assert len(points) == 478
+        xs, ys = zip(*points)
+        assert max(0, min(xs)) == pytest.approx(box["x"])
+        assert max(0, min(ys)) == pytest.approx(box["y"])
+        assert min(1, max(xs)) == pytest.approx(box["x"] + box["w"])
+        assert min(1, max(ys)) == pytest.approx(box["y"] + box["h"])
+        assert set(box) == {"x", "y", "w", "h"}
+        assert 0 <= box["x"] < box["x"] + box["w"] <= 1
+        assert 0 <= box["y"] < box["y"] + box["h"] <= 1
+    if count:
+        edges = mp.tasks.vision.FaceLandmarksConnections.FACE_LANDMARKS_FACE_OVAL
+        faces = [dict(box, outline=[points[edge.start] for edge in edges])
+                 for box, points in zip(boxes, landmarks)]
+        ops = {"portrait": {"faces": faces, "whiten": 20}}
+        preview = client.post("/api/v1/render", json={"imageId": meta["imageId"], "ops": ops})
+        assert preview.status_code == 200, preview.text
+        assert len(preview.json()["faceBoxes"]) == count
+        for source, mapped in zip(faces, preview.json()["faceBoxes"]):
+            assert len(mapped["outline"]) == 36
+            np.testing.assert_allclose(mapped["outline"], source["outline"])
+        assert preview.json()["faceViewport"] == [0, 0, 1, 1]
+        assert "portrait" in preview.json()["appliedStages"]
 
 
 def test_faces_detect_unknown_image(client):
     resp = client.post("/api/v1/faces/detect", json={"imageId": "img_nope"})
     assert resp.status_code == 404
+
+
+def test_face_detector_unavailable_is_not_an_empty_detection(client, image_bytes, monkeypatch):
+    from app.algorithms import face
+
+    meta = upload(client, image_bytes)
+    monkeypatch.setattr(face, "available", lambda: False)
+    resp = client.post("/api/v1/faces/detect", json={"imageId": meta["imageId"]})
+    assert resp.status_code == 503
+    assert resp.json()["code"] == "FACE_MODEL_UNAVAILABLE"
+
+
+def test_portrait_preview_and_export_share_the_same_face_coordinates(client, image_bytes):
+    meta = upload(client, image_bytes)
+    ops = {
+        "crop": {"rotate": 90},
+        "portrait": {"faces": [{"x": 0.1, "y": 0.15, "w": 0.2, "h": 0.3}], "whiten": 100},
+    }
+    payload = {"imageId": meta["imageId"], "ops": ops}
+    preview = client.post("/api/v1/render", json=payload).json()
+    assert preview["faceBoxes"] == [pytest.approx(dict(x=0.55, y=0.1, w=0.3, h=0.2))]
+    assert preview["appliedStages"] == ["geometry", "portrait"]
+    resp = client.post("/api/v1/export", json={**payload, "options": {"format": "png"}})
+    out = np.array(Image.open(io.BytesIO(resp.content)))
+    original = np.rot90(np.array(Image.open(io.BytesIO(image_bytes))), k=-1)
+    changed = np.any(out != original, axis=-1)
+    assert changed[24, 56]
+    changed[12:36, 44:68] = False
+    assert not changed.any()
+
+
+def test_contour_changes_the_mask_even_when_the_box_stays_the_same(client, image_bytes):
+    meta = upload(client, image_bytes)
+    face = dict(x=0.1, y=0.1, w=0.8, h=0.8)
+    ops = {"portrait": {"faces": [face], "whiten": 100}}
+    payload = {"imageId": meta["imageId"], "ops": ops}
+    face["outline"] = [(0.1, 0.1), (0.9, 0.1), (0.1, 0.9)]
+    first = client.post("/api/v1/render", json=payload).json()
+    face["outline"] = [(0.9, 0.9), (0.9, 0.1), (0.1, 0.9)]
+    second = client.post("/api/v1/render", json=payload).json()
+    assert first["histogram"] != second["histogram"]
+    response = client.post("/api/v1/export", json={**payload, "options": {"format": "png"}})
+    assert response.status_code == 200
+    exported = np.array(Image.open(io.BytesIO(response.content)))
+    original = np.array(Image.open(io.BytesIO(image_bytes)))
+    changed = np.any(exported != original, axis=-1)
+    y, x = np.indices(changed.shape)
+    u, v = (x + 0.5) / 120, (y + 0.5) / 80
+    assert changed[54, 90]
+    assert not changed[(u > 0.9) | (v > 0.9) | (u + v < 1)].any()
 
 
 def test_export_contains_watermark_pixels(client, image_bytes):

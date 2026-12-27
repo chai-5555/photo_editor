@@ -39,6 +39,10 @@ const frameStyle = computed(() => ({
   width: frameSize.value.width + 'px', height: frameSize.value.height + 'px',
 }))
 
+const faceOutlines = computed(() => store.visibleFaceOutlines.map(
+  points => points.map(([x, y]) => `${x},${y}`).join(' '),
+))
+
 // 等待后端或离线时，按同一选区定位原图。旋转前的图片宽高在 90° 时对调。
 const photoStyle = computed(() => {
   if (store.backendActive || store.showOriginal) return {}
@@ -91,7 +95,6 @@ watch(
 
 const watermark = computed(() => store.ops.advanced.watermark)
 const textOps = computed(() => store.ops.text)
-const faceBox = computed(() => store.ops.advanced.faceBox)
 </script>
 
 <template>
@@ -109,15 +112,6 @@ const faceBox = computed(() => store.ops.advanced.faceBox)
             @load="onImageLoad"
           />
 
-          <img
-            v-if="store.faceLayerStyle && !store.showOriginal"
-            class="layer base"
-            :src="baseSrc"
-            alt=""
-            draggable="false"
-            :style="store.faceLayerStyle"
-          />
-
           <div class="layer tint" :style="store.temperatureLayer" />
           <div class="layer tint" :style="store.tintLayer" />
 
@@ -133,13 +127,15 @@ const faceBox = computed(() => store.ops.advanced.faceBox)
             {{ textOps.content }}
           </div>
 
-          <div
-            v-if="faceBox && store.ops.portrait.showBox && store.tool === 'portrait'"
-            class="face-box"
-            :style="store.faceBoxStyle"
+          <svg
+            v-if="store.tool === 'portrait' && store.showFaceOutline && !store.showOriginal && faceOutlines.length"
+            class="layer face-outlines"
+            viewBox="0 0 1 1"
+            preserveAspectRatio="none"
+            aria-hidden="true"
           >
-            <span class="face-tag">face 0.97</span>
-          </div>
+            <polygon v-for="(outline, i) in faceOutlines" :key="i" :points="outline" vector-effect="non-scaling-stroke" />
+          </svg>
         </div>
         <CropOverlay v-if="store.cropDraft && !store.showOriginal" :key="store.image.src" />
       </div>
@@ -234,25 +230,14 @@ const faceBox = computed(() => store.ops.advanced.faceBox)
   right: 20px;
   bottom: 18px;
 }
-.face-box {
-  position: absolute;
-  border: 1.5px dashed rgba(34, 211, 238, 0.85);
-  border-radius: 42% 42% 46% 46%;
-  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.06);
+.face-outlines {
+  fill: none;
+  stroke: #55ffeb;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 1px rgba(0, 32, 43, 0.75));
+  overflow: hidden;
   pointer-events: none;
-}
-.face-tag {
-  position: absolute;
-  top: -22px;
-  left: 0;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: rgba(34, 211, 238, 0.92);
-  color: #04222a;
-  font-size: 10px;
-  font-weight: 700;
-  font-family: var(--mono);
-  white-space: nowrap;
 }
 .badge-original {
   position: absolute;
